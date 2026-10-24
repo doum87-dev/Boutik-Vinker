@@ -1,0 +1,72 @@
+import { useState } from "react";
+import { HashRouter, Route, Routes } from "react-router-dom";
+import { useLiveQuery } from "dexie-react-hooks";
+import { db } from "./db/db";
+import { CreditPage } from "./ui/Credit";
+import { DashboardPage } from "./ui/Dashboard";
+import { Layout } from "./ui/Layout";
+import { MorePage } from "./ui/More";
+import { Onboarding } from "./ui/Onboarding";
+import { PinLock } from "./ui/PinLock";
+import { ProductFormPage, ProductsPage } from "./ui/Products";
+import { SalePage } from "./ui/Sale";
+import { SellersPage } from "./ui/Sellers";
+import { SettingsPage } from "./ui/Settings";
+import { StockPage } from "./ui/Stock";
+import { readSessionId, SessionProvider, writeSessionId } from "./ui/session";
+import { SyncProvider } from "./ui/sync-context";
+
+export default function App() {
+  const ready = useLiveQuery(async () => {
+    const [sellers, settings] = await Promise.all([db.sellers.toArray(), db.settings.get("main")]);
+    return { sellers, settings: settings ?? null };
+  }, []);
+  const [sellerId, setSellerId] = useState<string | null>(() => readSessionId());
+
+  if (!ready) {
+    return (
+      <div className="splash">
+        <div>
+          <strong className="wordmark" style={{ fontSize: "2.4rem" }}>Boutik-Vinker</strong>
+          <p className="lede">Ouverture de la caisse…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const seller = ready.sellers.find((item) => item.id === sellerId && item.active) ?? null;
+  const enter = (id: string) => {
+    writeSessionId(id);
+    setSellerId(id);
+  };
+  const lock = () => {
+    writeSessionId(null);
+    setSellerId(null);
+  };
+
+  if (!ready.sellers.some((item) => item.role === "owner")) return <Onboarding onEnter={enter} />;
+  if (!seller) return <PinLock sellers={ready.sellers} storeName={ready.settings?.storeName ?? "Boutik-Vinker"} onEnter={enter} />;
+
+  return (
+    <SessionProvider value={{ seller, settings: ready.settings, lock }}>
+      <SyncProvider>
+        <HashRouter>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="vente" element={<SalePage />} />
+              <Route path="produits" element={<ProductsPage />} />
+              <Route path="produits/nouveau" element={<ProductFormPage />} />
+              <Route path="produits/:id" element={<ProductFormPage />} />
+              <Route path="stock" element={<StockPage />} />
+              <Route path="credit" element={<CreditPage />} />
+              <Route path="vendeurs" element={<SellersPage />} />
+              <Route path="reglages" element={<SettingsPage />} />
+              <Route path="plus" element={<MorePage />} />
+            </Route>
+          </Routes>
+        </HashRouter>
+      </SyncProvider>
+    </SessionProvider>
+  );
+}

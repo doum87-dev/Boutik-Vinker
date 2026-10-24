@@ -1,0 +1,27 @@
+import type { SyncOperation } from "../domain/types";
+
+export interface PushResultItem {
+  id: string;
+  status: "applied" | "duplicate";
+  seq: number;
+}
+
+export interface PushResult {
+  results: PushResultItem[];
+}
+
+export interface PullResult {
+  operations: Array<SyncOperation & { seq: number }>;
+  lastSeq: number;
+}
+
+/**
+ * Remote journal. Google Sheets is the v1 implementation; a Supabase
+ * implementation can replace it without touching stock, sales or the UI.
+ * Push must be idempotent on operation id. Pull returns every operation
+ * with seq > sinceSeq, including ones this device just pushed.
+ */
+export interface SyncBackend {
+  push(operations: SyncOperation[]): Promise<PushResult>;
+  pull(sinceSeq: number): Promise<PullResult>;
+}
