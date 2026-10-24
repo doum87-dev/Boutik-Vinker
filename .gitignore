@@ -1,0 +1,14 @@
+node_modules
+dist
+dev-dist
+test-results
+playwright-report
+blob-report
+.playwright
+*.log
+.DS_Store
+.vercel
+.env
+.env.*
+.idea
+.vscode
