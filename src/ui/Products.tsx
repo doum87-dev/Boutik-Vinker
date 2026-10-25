@@ -3,18 +3,24 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { CATEGORIES, type ProductInput, type ProductUnit } from "../domain/types";
 import { createId } from "../domain/id";
 import { formatFcfa } from "../domain/money";
+import { exportProductsCsv } from "../domain/productImport";
 import { isLowStock } from "../domain/stock";
 import { formatQty } from "../domain/units";
 import { validateProduct } from "../domain/validate";
 import { saveProduct } from "../db/repository";
 import { BarcodeScanner } from "./BarcodeScanner";
+import { downloadTextFile } from "./download";
 import { useProducts } from "./hooks";
+import { CatalogueDialog, CsvImportDialog } from "./ProductImportDialogs";
 import { useSession } from "./session";
 
 export function ProductsPage() {
   const { seller } = useSession();
   const products = useProducts() ?? [];
   const [query, setQuery] = useState("");
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const owner = seller.role === "owner";
   const visible = products.filter((product) => product.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div>
@@ -23,8 +29,17 @@ export function ProductsPage() {
           <h2>Produits</h2>
           <p className="lede">{products.length} article{products.length > 1 ? "s" : ""} au catalogue.</p>
         </div>
-        {seller.role === "owner" && <Link className="primary" to="/produits/nouveau" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Nouveau produit</Link>}
       </div>
+      {owner && (
+        <div className="actions owner-actions">
+          <Link className="primary" to="/produits/nouveau" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Nouveau produit</Link>
+          <button type="button" className="primary" onClick={() => setCatalogueOpen(true)}>Charger le catalogue de départ</button>
+          <button type="button" onClick={() => setCsvOpen(true)}>Importer un CSV</button>
+          <button type="button" onClick={() => downloadTextFile("produits-boutik-vinker.csv", exportProductsCsv(products))}>Exporter en CSV</button>
+        </div>
+      )}
+      {catalogueOpen && <CatalogueDialog onClose={() => setCatalogueOpen(false)} onDone={() => setCatalogueOpen(false)} />}
+      {csvOpen && <CsvImportDialog onClose={() => setCsvOpen(false)} onDone={() => setCsvOpen(false)} />}
       <input className="search" type="search" aria-label="Filtrer les produits" placeholder="Filtrer" value={query} onChange={(event) => setQuery(event.target.value)} />
       <div className="product-list" style={{ marginTop: 12 }}>
         {visible.map((product) => {

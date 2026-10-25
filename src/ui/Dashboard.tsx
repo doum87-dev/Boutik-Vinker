@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { summarize } from "../domain/dashboard";
 import { formatLongDate, greeting, type Period } from "../domain/dates";
 import { formatFcfa } from "../domain/money";
 import { formatQty } from "../domain/units";
 import { paymentLabel, type PaymentMethod } from "../domain/types";
 import { useLots, useProducts, useSales, useSellers } from "./hooks";
+import { CatalogueDialog, CsvImportDialog } from "./ProductImportDialogs";
 import { useSession } from "./session";
 
 const PERIODS: { id: Period; label: string }[] = [
@@ -17,25 +18,29 @@ const PERIODS: { id: Period; label: string }[] = [
 export function DashboardPage() {
   const { seller, settings } = useSession();
   const owner = seller.role === "owner";
-  const products = useProducts() ?? [];
+  const products = useProducts();
+  const productList = products ?? [];
   const sales = useSales() ?? [];
   const lots = useLots() ?? [];
   const sellers = useSellers() ?? [];
+  const navigate = useNavigate();
   const [period, setPeriod] = useState<Period>("today");
   const [sellerFilter, setSellerFilter] = useState<string>("");
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
 
   const summary = useMemo(
     () =>
       summarize({
         sales,
-        products,
+        products: productList,
         lots,
         sellers,
         period,
         expiryAlertDays: settings?.expiryAlertDays ?? 7,
         sellerId: owner ? sellerFilter || null : seller.id,
       }),
-    [sales, products, lots, sellers, period, settings?.expiryAlertDays, owner, sellerFilter, seller.id],
+    [sales, productList, lots, sellers, period, settings?.expiryAlertDays, owner, sellerFilter, seller.id],
   );
   const recent = sales
     .filter((sale) => (owner && !sellerFilter ? true : sale.sellerId === (sellerFilter || seller.id)))
@@ -69,6 +74,34 @@ export function DashboardPage() {
             ))}
           </select>
         </label>
+      )}
+      {owner && products && products.length === 0 && (
+        <section className="card offer" aria-label="Catalogue de départ">
+          <h3>Le rayon est vide</h3>
+          <p className="lede">Chargez une liste d'articles courants. Les prix sont indicatifs : vous les ajusterez, puis vous saisirez le stock au réapprovisionnement.</p>
+          <div className="actions" style={{ marginTop: 12 }}>
+            <button type="button" className="primary" onClick={() => setCatalogueOpen(true)}>Charger le catalogue de départ</button>
+            <button type="button" onClick={() => setCsvOpen(true)}>Importer un CSV</button>
+          </div>
+        </section>
+      )}
+      {catalogueOpen && (
+        <CatalogueDialog
+          onClose={() => setCatalogueOpen(false)}
+          onDone={() => {
+            setCatalogueOpen(false);
+            navigate("/produits");
+          }}
+        />
+      )}
+      {csvOpen && (
+        <CsvImportDialog
+          onClose={() => setCsvOpen(false)}
+          onDone={() => {
+            setCsvOpen(false);
+            navigate("/produits");
+          }}
+        />
       )}
       <div className="stats">
         <section className="hero-stat" aria-label="Chiffre d'affaires">

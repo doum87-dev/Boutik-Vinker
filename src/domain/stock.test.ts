@@ -88,6 +88,22 @@ describe("stock", () => {
     expect(todaySales.reduce((sum, sale) => sum + sale.total, 0)).toBeGreaterThan(0);
     expect(todaySales.reduce((sum, sale) => sum + sale.profit, 0)).toBeGreaterThan(0);
   });
+
+  test("un produit jamais approvisionné n'est pas signalé en stock bas", () => {
+    const fresh = reduceAll([rice()]);
+    expect(fresh.products.rice.stockBase).toBe(0);
+    expect(fresh.products.rice.avgCost).toBe(0);
+    expect(isLowStock(fresh.products.rice)).toBe(false);
+
+    const soldOut = reduceAll([
+      rice(),
+      entry("e1", "2026-10-01T08:00:00.000Z", "kg", "kg", 1, 2, 400),
+      sale("s1", "2026-10-01T12:00:00.000Z", "kg", "kg", 1, 2, 700),
+    ]);
+    expect(soldOut.products.rice.stockBase).toBe(0);
+    expect(soldOut.products.rice.avgCost).toBeGreaterThan(0);
+    expect(isLowStock(soldOut.products.rice)).toBe(true);
+  });
 });
 
 function rice(): SyncOperation {

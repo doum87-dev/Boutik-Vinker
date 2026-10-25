@@ -17,6 +17,19 @@ Les montants sont en francs CFA, des entiers, avec un espace entre les milliers 
 - **Crédit client.** Présent, mais **désactivé par défaut**. Le gérant l'active dans les réglages. On suit alors l'ardoise et les remboursements de chaque client.
 - **Tableau de bord.** Chiffre d'affaires et bénéfice du jour, de la semaine (lundi–dimanche) et du mois, à l'heure d'Abidjan. Meilleures ventes, stock bas, produits proches de la péremption, total par mode de paiement pour le comptage du soir, ventes par vendeur.
 - **Équipe.** Un gérant voit les coûts, le bénéfice, le stock et les réglages. Chaque vendeur a un code à 4 chiffres et voit sa caisse, pas les marges.
+- **Catalogue.** Le gérant charge une liste de départ ou un fichier CSV. Les prix sont indicatifs.
+
+## Catalogue de départ
+
+Juste après la création de la boutique, si le rayon est vide, l'écran d'accueil propose **Charger le catalogue de départ**. Le même bouton est sur l'écran Produits, réservé au gérant.
+
+La liste compte une cinquantaine d'articles courants d'une supérette en Côte d'Ivoire : eaux Awa et Celtiq (bouteille et paquet), biscuits, yaourt, huile végétale 1 L et bidon 5 L, riz au kilo et au sac de 25 kg, sucre, sel, savon, lessive, bonbons, lait, concentré de tomate, pâtes, cubes, café, thé, sardines, allumettes, bougies, et le reste. Tout est coché au départ. Décochez ce que vous ne vendez pas. Un article dont le nom existe déjà est ignoré, majuscules et accents compris.
+
+Les prix de vente sont **indicatifs**, à ajuster. Il n'y a ni code-barres, ni stock, ni prix d'achat : le scan et le réapprovisionnement restent à faire. Chaque article importé est une opération normale, envoyée au classeur à la prochaine synchro. Un article jamais approvisionné n'apparaît pas dans « À surveiller ».
+
+**Importer un CSV** lit les colonnes `nom`, `catégorie`, `code-barres`, `seuil`, `unité`, `facteur`, `prix`. Le séparateur est le point-virgule ou la virgule. Plusieurs lignes du même nom deviennent les unités d'un seul produit (la bouteille au facteur 1, le paquet au facteur 6). Un modèle est téléchargeable depuis la fenêtre d'import. **Exporter en CSV** ressort le catalogue, une ligne par unité.
+
+![Import du catalogue de départ](docs/screenshots/catalogue-import.png)
 
 ## Hors ligne
 
@@ -159,3 +172,4 @@ L'écran et le calcul du stock ne connaissent pas Google. Ils parlent à l'inter
 | --- | --- |
 | [Tableau de bord](docs/screenshots/dashboard-desktop.png) | [Tableau de bord](docs/screenshots/dashboard-mobile.png) |
 | [Vente](docs/screenshots/vente-desktop.png) | [Vente](docs/screenshots/vente-mobile.png) |
+| [Catalogue de départ](docs/screenshots/catalogue-import.png) | |

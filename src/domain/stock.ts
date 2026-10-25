@@ -30,7 +30,12 @@ export function assertEnoughStock(requests: { product: Product; baseQuantity: nu
 }
 
 export function isLowStock(product: Product): boolean {
-  return !product.archived && product.stockBase <= product.lowStockThreshold;
+  if (product.archived) return false;
+  // Never restocked: stock and average cost are still zero. A full starter
+  // catalogue would otherwise flood the low-stock list. After a purchase,
+  // avgCost stays positive even when the shelf is empty.
+  if (product.stockBase === 0 && product.avgCost === 0) return false;
+  return product.stockBase <= product.lowStockThreshold;
 }
 
 export function consumeLots(lots: Lot[], productId: string, baseQuantity: number): void {
