@@ -6,7 +6,7 @@ interface Stored extends SyncOperation {
   seq: number;
 }
 
-/** In-memory journal used by tests and as the contract the Apps Script follows. */
+/** In-memory journal used by tests and as the contract server/journal.ts follows. */
 export function createMemoryBackend(): SyncBackend & { all: () => Stored[] } {
   const ops: Stored[] = [];
   return {

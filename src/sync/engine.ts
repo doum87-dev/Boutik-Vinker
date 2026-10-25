@@ -15,7 +15,9 @@ export async function syncWithBackend(backend: SyncBackend): Promise<{ pushed: n
     const result = await backend.push(chunk);
     await db.transaction("rw", db.operations, async () => {
       for (const item of result.results) {
-        await db.operations.update(item.id, { synced: true, seq: item.seq });
+        // The server refused it (for example a second owner): drop it here too.
+        if (item.status === "rejected") await db.operations.delete(item.id);
+        else await db.operations.update(item.id, { synced: true, seq: item.seq });
       }
     });
     pushed += result.results.length;

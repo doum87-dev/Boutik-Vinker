@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { saveSeller } from "../db/repository";
+import { isHashedPin, verifyPin } from "../domain/pin";
 import type { Seller } from "../domain/types";
 import { Mark } from "./icons";
 
-export function PinLock({ sellers, storeName, onEnter }: { sellers: Seller[]; storeName: string; onEnter: (sellerId: string) => void }) {
+export function PinLock({ sellers, storeName, logo, onEnter }: { sellers: Seller[]; storeName: string; logo?: string; onEnter: (sellerId: string) => void }) {
   const active = sellers.filter((seller) => seller.active);
   const [selected, setSelected] = useState<string>(active.find((seller) => seller.role === "owner")?.id ?? active[0]?.id ?? "");
   const [pin, setPin] = useState("");
@@ -10,14 +12,16 @@ export function PinLock({ sellers, storeName, onEnter }: { sellers: Seller[]; st
   const [lockedUntil, setLockedUntil] = useState(0);
   const [fails, setFails] = useState(0);
 
-  function press(digit: string) {
-    if (Date.now() < lockedUntil) return;
-    const next = (pin + digit).slice(0, 4);
-    setPin(next);
-    setError(null);
-    if (next.length === 4) {
-      const seller = active.find((item) => item.id === selected);
-      if (seller && seller.pin === next) {
+  const [checking, setChecking] = useState(false);
+
+  async function check(seller: Seller | undefined, entered: string) {
+    setChecking(true);
+    try {
+      if (seller && (await verifyPin(entered, seller.pin))) {
+        if (!isHashedPin(seller.pin)) {
+          // Old clear-text code: store it hashed from now on.
+          await saveSeller({ ...seller, pin: entered, updatedAt: new Date().toISOString() }).catch(() => undefined);
+        }
         onEnter(seller.id);
         return;
       }
@@ -31,13 +35,23 @@ export function PinLock({ sellers, storeName, onEnter }: { sellers: Seller[]; st
       } else {
         setError("Code incorrect.");
       }
+    } finally {
+      setChecking(false);
     }
+  }
+
+  function press(digit: string) {
+    if (checking || Date.now() < lockedUntil) return;
+    const next = (pin + digit).slice(0, 4);
+    setPin(next);
+    setError(null);
+    if (next.length === 4) void check(active.find((item) => item.id === selected), next);
   }
 
   return (
     <main className="gate">
       <div className="gate-card">
-        <Mark />
+        <Mark logo={logo} />
         <p className="kicker">{storeName}</p>
         <h1>Qui est à la caisse ?</h1>
         <div className="seller-pick">

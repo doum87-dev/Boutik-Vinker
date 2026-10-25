@@ -1,7 +1,7 @@
 import { createId } from "../domain/id";
 
 const DEVICE_KEY = "boutik-vinker-device";
-const SCRIPT_KEY = "boutik-vinker-script-url";
+const SERVER_KEY = "boutik-vinker-server-url";
 
 const memory = new Map<string, string>();
 
@@ -26,21 +26,21 @@ export function getDeviceId(): string {
   return created;
 }
 
-export function getScriptUrl(): string {
-  return store().getItem(SCRIPT_KEY)?.trim() ?? "";
+export function getServerUrl(): string {
+  return store().getItem(SERVER_KEY)?.trim() ?? "";
 }
 
-export function setScriptUrl(url: string): void {
+export function setServerUrl(url: string): void {
   const trimmed = url.trim();
-  if (!trimmed) store().removeItem(SCRIPT_KEY);
-  else store().setItem(SCRIPT_KEY, trimmed);
+  if (!trimmed) store().removeItem(SERVER_KEY);
+  else store().setItem(SERVER_KEY, trimmed);
 }
 
-export function captureScriptFromLocation(): void {
+export function captureServerFromLocation(): void {
   if (typeof window === "undefined") return;
-  const fromSearch = new URLSearchParams(window.location.search).get("script");
+  const fromSearch = new URLSearchParams(window.location.search).get("serveur");
   const hashQuery = window.location.hash.includes("?") ? window.location.hash.slice(window.location.hash.indexOf("?") + 1) : "";
-  const fromHash = new URLSearchParams(hashQuery).get("script");
-  const script = fromSearch || fromHash;
-  if (script) setScriptUrl(script);
+  const fromHash = new URLSearchParams(hashQuery).get("serveur");
+  const server = fromSearch || fromHash;
+  if (server) setServerUrl(server);
 }

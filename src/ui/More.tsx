@@ -8,7 +8,7 @@ export function MorePage() {
     owner ? { to: "/credit", title: "Crédit client", text: "Ardoises et remboursements. Désactivé tant que vous ne l'activez pas." } : null,
     !owner ? { to: "/credit", title: "Crédit client", text: "Encaisser un remboursement si le gérant a activé le crédit." } : null,
     owner ? { to: "/vendeurs", title: "Vendeurs", text: "Codes PIN de l'équipe." } : null,
-    owner ? { to: "/reglages", title: "Réglages", text: "Nom de la boutique, péremption, Google Sheets." } : null,
+    owner ? { to: "/reglages", title: "Réglages", text: "Nom de la boutique, péremption, synchronisation." } : null,
     owner ? { to: "/stock", title: "Stock", text: "Entrées fournisseurs et coût moyen." } : null,
   ].filter((item): item is { to: string; title: string; text: string } => Boolean(item));
 

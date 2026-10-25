@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../db/db";
-import { createAppsScriptBackend } from "../sync/appsScript";
-import { getScriptUrl } from "../sync/config";
+import { createHttpBackend } from "../sync/http";
+import { getServerUrl } from "../sync/config";
 import { syncWithBackend } from "../sync/engine";
 
 interface SyncValue {
@@ -21,14 +21,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [configured, setConfigured] = useState(() => Boolean(getScriptUrl()));
+  const [configured, setConfigured] = useState(() => Boolean(getServerUrl()));
   const pending = useLiveQuery(() => db.operations.filter((operation) => !operation.synced).count(), [], 0) ?? 0;
 
   const sync = useCallback(async (manual = false) => {
-    const url = getScriptUrl();
+    const url = getServerUrl();
     setConfigured(Boolean(url));
     if (!url) {
-      if (manual) setError("Ajoutez l'adresse Apps Script dans les réglages.");
+      if (manual) setError("Ajoutez l'adresse du serveur dans les réglages.");
       return;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -37,7 +37,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
     setSyncing(true);
     try {
-      await syncWithBackend(createAppsScriptBackend(url));
+      await syncWithBackend(createHttpBackend(url));
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Échec de la synchronisation.");
@@ -55,9 +55,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     const timer = window.setInterval(() => {
-      if (navigator.onLine && getScriptUrl()) void sync(false);
+      if (navigator.onLine && getServerUrl()) void sync(false);
     }, 30_000);
-    if (navigator.onLine && getScriptUrl()) void sync(false);
+    if (navigator.onLine && getServerUrl()) void sync(false);
     return () => {
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);

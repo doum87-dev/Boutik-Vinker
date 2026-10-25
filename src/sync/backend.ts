@@ -2,7 +2,7 @@ import type { SyncOperation } from "../domain/types";
 
 export interface PushResultItem {
   id: string;
-  status: "applied" | "duplicate";
+  status: "applied" | "duplicate" | "rejected";
   seq: number;
 }
 
@@ -16,8 +16,8 @@ export interface PullResult {
 }
 
 /**
- * Remote journal. Google Sheets is the v1 implementation; a Supabase
- * implementation can replace it without touching stock, sales or the UI.
+ * Remote journal. The Postgres sync server (server/) is the implementation; another
+ * store can replace it without touching stock, sales or the UI.
  * Push must be idempotent on operation id. Pull returns every operation
  * with seq > sinceSeq, including ones this device just pushed.
  */

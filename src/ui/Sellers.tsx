@@ -71,7 +71,7 @@ export function SellersPage() {
           <article key={item.id} className="product-card">
             <h3>{item.name}</h3>
             <span className="badge">{item.role === "owner" ? "Gérant" : "Vendeur"}</span>
-            <p className="meta">Code {item.pin} · {item.active ? "actif" : "inactif"}</p>
+            <p className="meta">{item.active ? "Actif" : "Inactif"}</p>
             <button type="button" onClick={() => void toggle(item)}>{item.active ? "Désactiver" : "Réactiver"}</button>
           </article>
         ))}

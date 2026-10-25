@@ -12,3 +12,4 @@ blob-report
 .env.*
 .idea
 .vscode
+!.env.example

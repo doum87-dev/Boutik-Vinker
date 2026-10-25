@@ -48,6 +48,8 @@ export interface Settings {
   storeName: string;
   creditEnabled: boolean;
   expiryAlertDays: number;
+  /** Small square image of the shop, as a data URL. */
+  logo?: string;
   updatedAt: string;
 }
 

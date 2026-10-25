@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Boutik-Vinker">
-  <rect width="64" height="64" rx="14" fill="#12382C"/>
-  <rect x="10" y="16" width="44" height="6" fill="#E07A2F"/>
-  <rect x="10" y="22" width="44" height="6" fill="#FFFBF5"/>
-  <rect x="10" y="28" width="44" height="6" fill="#2F7D57"/>
-  <rect x="16" y="34" width="32" height="20" rx="3" fill="#FFFBF5"/>
-  <rect x="28" y="40" width="8" height="14" rx="1.5" fill="#E07A2F"/>
+  <rect width="64" height="64" rx="10" fill="#FF6900"/>
+  <rect x="10" y="14" width="44" height="12" rx="3" fill="#FFFFFF"/>
+  <rect x="16" y="32" width="32" height="20" rx="3" fill="#FFFFFF"/>
+  <rect x="28" y="38" width="8" height="14" rx="1.5" fill="#FF6900"/>
 </svg>

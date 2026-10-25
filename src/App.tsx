@@ -45,7 +45,7 @@ export default function App() {
   };
 
   if (!ready.sellers.some((item) => item.role === "owner")) return <Onboarding onEnter={enter} />;
-  if (!seller) return <PinLock sellers={ready.sellers} storeName={ready.settings?.storeName ?? "Boutik-Vinker"} onEnter={enter} />;
+  if (!seller) return <PinLock sellers={ready.sellers} storeName={ready.settings?.storeName ?? "Boutik-Vinker"} logo={ready.settings?.logo} onEnter={enter} />;
 
   return (
     <SessionProvider value={{ seller, settings: ready.settings, lock }}>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { Receipt } from "./Receipt";
 import { createId } from "../domain/id";
 import { formatFcfa } from "../domain/money";
 import { aggregateBase, assertEnoughStock, isLowStock, StockError } from "../domain/stock";
@@ -34,7 +35,8 @@ export function SalePage() {
   const [customerId, setCustomerId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ total: number; method: PaymentMethod } | null>(null);
+  const [done, setDone] = useState<{ total: number; method: PaymentMethod; sale: SaleInput } | null>(null);
+  const [receipt, setReceipt] = useState<SaleInput | null>(null);
 
   useEffect(() => {
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -131,7 +133,7 @@ export function SalePage() {
     try {
       await saveSale(sale);
       setCart([]);
-      setDone({ total: sale.lines.reduce((sum, line) => sum + Math.round(line.quantity * line.unitPrice), 0), method });
+      setDone({ total: sale.lines.reduce((sum, line) => sum + Math.round(line.quantity * line.unitPrice), 0), method, sale });
       setError(null);
       setOpen(false);
     } catch (caught) {
@@ -224,6 +226,7 @@ export function SalePage() {
         />
       )}
       {scan && <BarcodeScanner onClose={() => setScan(false)} onDetect={onCode} />}
+      {receipt && <Receipt sale={receipt} settings={settings} onClose={() => setReceipt(null)} />}
       {done && (
         <div className="modal-back">
           <div className="modal" role="dialog" aria-modal="true" aria-label="Vente enregistrée">
@@ -231,6 +234,7 @@ export function SalePage() {
             <h2>Vente enregistrée</h2>
             <p className="money">{formatFcfa(done.total)}</p>
             <p className="lede">Le ticket est dans la boutique, même si le réseau est coupé.</p>
+            <button type="button" className="primary" onClick={() => { setReceipt(done.sale); setDone(null); }}>Voir le reçu</button>
             <button type="button" className="primary green" onClick={() => setDone(null)}>Nouvelle vente</button>
           </div>
         </div>

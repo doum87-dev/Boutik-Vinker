@@ -18,15 +18,14 @@ export function Icon({ name }: { name: "home" | "sale" | "box" | "stock" | "more
   return <svg {...common}><circle cx="6" cy="12" r="1.2" fill="currentColor" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /><circle cx="18" cy="12" r="1.2" fill="currentColor" /></svg>;
 }
 
-export function Mark() {
+export function Mark({ logo }: { logo?: string }) {
+  if (logo) return <img className="mark" src={logo} alt="" style={{ objectFit: "cover" }} />;
   return (
     <svg className="mark" viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#0d2a21" />
-      <rect x="10" y="14" width="44" height="6" fill="#E07A2F" />
-      <rect x="10" y="20" width="44" height="6" fill="#FFFBF5" />
-      <rect x="10" y="26" width="44" height="6" fill="#2F7D57" />
-      <rect x="16" y="34" width="32" height="18" rx="3" fill="#FFFBF5" />
-      <rect x="28" y="40" width="8" height="12" rx="1.5" fill="#E07A2F" />
+      <rect width="64" height="64" rx="10" fill="#FF6900" />
+      <rect x="10" y="14" width="44" height="12" rx="3" fill="#FFFFFF" />
+      <rect x="16" y="32" width="32" height="20" rx="3" fill="#FFFFFF" />
+      <rect x="28" y="38" width="8" height="14" rx="1.5" fill="#FF6900" />
     </svg>
   );
 }

@@ -13,6 +13,7 @@ import type {
   StockEntryInput,
   SyncOperation,
 } from "../domain/types";
+import { hashPin, isHashedPin } from "../domain/pin";
 import { validatePin, validateProduct, validateSale, validateStockEntry } from "../domain/validate";
 import { getDeviceId } from "../sync/config";
 import { db } from "./db";
@@ -107,10 +108,14 @@ export async function saveSettings(settings: Settings): Promise<void> {
 }
 
 export async function saveSeller(seller: Seller): Promise<void> {
-  const pinError = validatePin(seller.pin);
-  if (pinError) throw new Error(pinError);
+  let pin = seller.pin;
+  if (!isHashedPin(pin)) {
+    const pinError = validatePin(pin);
+    if (pinError) throw new Error(pinError);
+    pin = await hashPin(pin);
+  }
   if (!seller.name.trim()) throw new Error("Indiquez le nom.");
-  await commitOperation(op("seller.upsert", seller, seller.updatedAt));
+  await commitOperation(op("seller.upsert", { ...seller, pin }, seller.updatedAt));
 }
 
 export async function saveProduct(input: ProductInput): Promise<void> {

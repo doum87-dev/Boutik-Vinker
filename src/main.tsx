@@ -1,18 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
-import "@fontsource/fraunces/600.css";
-import "@fontsource/fraunces/700.css";
-import "@fontsource/outfit/400.css";
-import "@fontsource/outfit/500.css";
-import "@fontsource/outfit/600.css";
-import "@fontsource/outfit/700.css";
+import "@fontsource/sora/400.css";
+import "@fontsource/sora/500.css";
+import "@fontsource/sora/600.css";
+import "@fontsource/sora/700.css";
+import "@fontsource/sora/800.css";
 import { rebuildProjections } from "./db/repository";
-import { captureScriptFromLocation } from "./sync/config";
+import { captureServerFromLocation } from "./sync/config";
 import App from "./App";
 import "./styles.css";
 
-captureScriptFromLocation();
+captureServerFromLocation();
 if (import.meta.env.PROD) {
   registerSW({ immediate: true });
 }

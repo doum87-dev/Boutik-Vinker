@@ -19,7 +19,7 @@ export function Layout() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <Mark />
+          <Mark logo={settings?.logo} />
           <div>
             <strong className="wordmark">Boutik</strong>
             <small>Vinker</small>

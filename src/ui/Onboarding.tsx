@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buildDemoOperations } from "../domain/demo";
 import { createId } from "../domain/id";
 import type { Seller, Settings } from "../domain/types";
 import { validatePin } from "../domain/validate";
 import { importOperations, saveSeller, saveSettings } from "../db/repository";
-import { getScriptUrl, setScriptUrl } from "../sync/config";
-import { createAppsScriptBackend } from "../sync/appsScript";
+import { getServerUrl, setServerUrl } from "../sync/config";
+import { createHttpBackend } from "../sync/http";
 import { syncWithBackend } from "../sync/engine";
 import { Mark } from "./icons";
 
@@ -14,10 +14,21 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [script, setScript] = useState(getScriptUrl());
+  const [server, setServer] = useState(getServerUrl());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(Boolean(getScriptUrl()));
+  // Opened from a sync link: this device joins the existing shop, it cannot create one.
+  const [joinOnly] = useState(() => Boolean(getServerUrl()));
+  const [joinOpen, setJoinOpen] = useState(joinOnly);
+
+  useEffect(() => {
+    if (!joinOnly) return;
+    setBusy(true);
+    void syncWithBackend(createHttpBackend(getServerUrl()))
+      .then(() => setError("Aucune boutique trouvée sur ce serveur. Vérifiez le lien."))
+      .catch((caught) => setError(caught instanceof Error ? caught.message : "Synchronisation impossible."))
+      .finally(() => setBusy(false));
+  }, [joinOnly]);
 
   async function createStore(event: React.FormEvent) {
     event.preventDefault();
@@ -76,16 +87,16 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
 
   async function join(event: React.FormEvent) {
     event.preventDefault();
-    if (!script.trim()) {
-      setError("Collez l'adresse du script Google.");
+    if (!server.trim()) {
+      setError("Collez l'adresse du serveur.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      setScriptUrl(script);
-      await syncWithBackend(createAppsScriptBackend(script.trim()));
-      setError("Synchronisation terminée. Choisissez votre nom sur l'écran suivant si la boutique contient déjà un gérant.");
+      setServerUrl(server);
+      await syncWithBackend(createHttpBackend(server.trim()));
+      setError("Aucune boutique trouvée sur ce serveur. Vérifiez le lien.");
       setBusy(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Synchronisation impossible.");
@@ -99,6 +110,7 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
         <Mark />
         <h1>Boutik-Vinker</h1>
         <p className="lede">La caisse et le stock de la supérette, sur le téléphone comme au comptoir. Tout reste enregistré même quand le réseau coupe.</p>
+        {!joinOnly && (
         <form onSubmit={(event) => void createStore(event)} style={{ marginTop: 18 }}>
           <label className="field">
             <span>Nom de la supérette</span>
@@ -119,20 +131,30 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
           {error && <p className="alert" role="alert">{error}</p>}
           <button className="primary green" type="submit" disabled={busy}>Créer la boutique</button>
         </form>
-        <div className="actions" style={{ marginTop: 14 }}>
-          <button type="button" className="text-btn" disabled={busy} onClick={() => void loadDemo()}>Essayer avec un exemple</button>
-          <button type="button" className="text-btn" onClick={() => setJoinOpen((open) => !open)}>Rejoindre une boutique</button>
-        </div>
-        {joinOpen && (
+        )}
+        {!joinOnly && (
+          <div className="actions" style={{ marginTop: 14 }}>
+            <button type="button" className="text-btn" disabled={busy} onClick={() => void loadDemo()}>Essayer avec un exemple</button>
+            <button type="button" className="text-btn" onClick={() => setJoinOpen((open) => !open)}>Rejoindre une boutique</button>
+          </div>
+        )}
+        {joinOnly && (
+          <>
+            <p className="lede" style={{ marginTop: 14 }}>{busy ? "Connexion à votre boutique…" : "Cet appareil rejoint une boutique existante."}</p>
+            {error && <p className="alert" role="alert">{error}</p>}
+            {!busy && <button type="button" className="primary" onClick={() => window.location.reload()}>Réessayer</button>}
+          </>
+        )}
+        {joinOpen && !joinOnly && (
           <form onSubmit={(event) => void join(event)} style={{ marginTop: 8 }}>
             <label className="field">
-              <span>Adresse Apps Script</span>
-              <input value={script} onChange={(event) => setScript(event.target.value)} placeholder="https://script.google.com/macros/s/…/exec" inputMode="url" />
+              <span>Adresse du serveur</span>
+              <input value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://…/sync/…" inputMode="url" />
             </label>
             <button className="primary" type="submit" disabled={busy}>Synchroniser</button>
           </form>
         )}
-        <p className="lede" style={{ marginTop: 16 }}>L'exemple ouvre la Supérette Akwaba. Gérante Awa Koné, code 1234. Vendeur Kouamé Yao, code 5678.</p>
+        {!joinOnly && <p className="lede" style={{ marginTop: 16 }}>L'exemple ouvre la Supérette Akwaba. Gérante Awa Koné, code 1234. Vendeur Kouamé Yao, code 5678.</p>}
       </div>
     </main>
   );

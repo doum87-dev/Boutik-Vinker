@@ -1,6 +1,6 @@
 # Boutik-Vinker
 
-Caisse et stock pour une supérette, pensée pour Abidjan. L'application tourne sur téléphone et sur ordinateur. Elle enregistre les ventes **même quand le réseau coupe**, puis les envoie dans un classeur Google Sheets dès que la connexion revient.
+Caisse et stock pour une supérette, pensée pour Abidjan. L'application tourne sur téléphone et sur ordinateur. Elle enregistre les ventes **même quand le réseau coupe**, puis les envoie dans une base PostgreSQL, via un petit serveur de synchronisation, dès que la connexion revient.
 
 Les montants sont en francs CFA, des entiers, avec un espace entre les milliers : `12 500 F CFA`. Tous les textes de l'interface sont en français.
 
@@ -22,9 +22,9 @@ Les montants sont en francs CFA, des entiers, avec un espace entre les milliers 
 
 L'application est une PWA. Le service worker met en cache l'écran (on peut l'installer et l'ouvrir sans réseau). Les données vivent dans IndexedDB, sur l'appareil.
 
-Chaque action (produit, entrée, vente, remboursement, vendeur, réglage) est une opération avec un identifiant unique. Elle est appliquée tout de suite en local et posée dans une file d'attente. Quand le réseau est là, la file est envoyée au script Google. Le script prend un verrou (`LockService`) pour que deux caisses n'écrivent pas en même temps, et ignore une opération déjà reçue : un renvoi après une coupure ne double pas une vente.
+Chaque action (produit, entrée, vente, remboursement, vendeur, réglage) est une opération avec un identifiant unique. Elle est appliquée tout de suite en local et posée dans une file d'attente. Quand le réseau est là, la file est envoyée au serveur de synchronisation. Le serveur prend un verrou Postgres pour que deux caisses n'écrivent pas en même temps, et ignore une opération déjà reçue : un renvoi après une coupure ne double pas une vente.
 
-Un deuxième téléphone peut rejoindre la boutique : dans l'écran d'accueil, « Rejoindre une boutique », ou en ouvrant l'adresse avec `?script=` suivi de l'URL du script. Il récupère l'historique et peut encaisser hors ligne à son tour.
+Un deuxième téléphone peut rejoindre la boutique : dans l'écran d'accueil, « Rejoindre une boutique », ou en ouvrant l'adresse avec `?serveur=` suivi de l'adresse du serveur. Il récupère l'historique et peut encaisser hors ligne à son tour.
 
 Le stock affiché est recalculé en rejouant le journal, dans l'ordre de la date puis de l'identifiant. Deux appareils qui vendent hors ligne le même dernier paquet enregistrent tous les deux la vente. Au moment de la synchro, le stock peut devenir négatif : c'est le signal pour le gérant de vérifier le rayon. Sur un seul appareil, la vente au-delà du stock est refusée.
 
@@ -66,7 +66,7 @@ L'exemple est la Supérette Akwaba :
 | Awa Koné | Gérante | 1234 |
 | Kouamé Yao | Vendeur | 5678 |
 
-Sans URL de script, tout reste sur l'appareil. Le bandeau indique « Sur cet appareil ».
+Sans adresse de serveur, tout reste sur l'appareil. Le bandeau indique « Sur cet appareil ».
 
 ### Tests
 
@@ -76,7 +76,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Vitest couvre les conversions d'unités, le stock (y compris le sac de 25 kg et les lots au plus proche de la péremption), le CUMP et le bénéfice, et la file de synchro (pas de doublon, deux caisses hors ligne qui convergent, survie de la file dans IndexedDB).
+Vitest couvre les conversions d'unités, le stock (y compris le sac de 25 kg et les lots au plus proche de la péremption), le CUMP et le bénéfice, et la file de synchro (pas de doublon, deux caisses hors ligne qui convergent, survie de la file dans IndexedDB). Les tests du serveur Postgres (`server/journal.test.ts`) tournent seulement si `TEST_DATABASE_URL` pointe vers une base jetable, qu'ils vident :
+
+```bash
+TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/base_de_test npm test
+```
 
 Playwright couvre : créer un produit, entrer du stock, vendre depuis la liste, refuser une vente au-delà du stock, vérifier le chiffre d'affaires et le bénéfice du jour, puis rouvrir l'application hors ligne une fois le service worker installé.
 
@@ -104,26 +108,36 @@ Le routeur utilise le hash (`/#/vente`), donc l'application se sert d'un héberg
 
 Après un déploiement, recharger une fois en ligne pour que le service worker prenne la nouvelle version. Les données IndexedDB ne sont pas effacées par une mise à jour de l'écran.
 
-## Google Sheets et Apps Script
+## Serveur PostgreSQL
 
-Le classeur est le journal partagé. Le code du script est dans [`apps-script/Code.gs`](apps-script/Code.gs). Le fichier [`apps-script/appsscript.json`](apps-script/appsscript.json) fixe le fuseau `Africa/Abidjan` et l'accès anonyme du web app.
+Le journal partagé est la table `operations` d'une base PostgreSQL. Les caisses n'y accèdent pas directement : elles parlent au serveur Node du dossier [`server/`](server/), qui tourne sur le PC où est installé Postgres.
 
-1. Créer un classeur Google vide, par exemple « Boutik Akwaba ».
-2. Extensions → Apps Script.
-3. Effacer le code proposé et coller le contenu de `Code.gs`.
-4. Réglages du projet (engrenage) → cocher « Afficher le fichier manifeste appsscript.json », puis coller le contenu de `appsscript.json`.
-5. Dans l'éditeur, choisir la fonction `setup` et l'exécuter. Autoriser le script à modifier le classeur. Cela crée la feuille `Operations` et les vues (Produits, Ventes, Entrees, Clients, Reglements, Vendeurs, Reglages). Le menu **Boutik-Vinker** du classeur permet de recommencer ou de reconstruire les vues.
-6. Déployer → Nouveau déploiement → type **Application Web**.
-   - Exécuter en tant que : **Moi**.
-   - Qui a accès : **Tout le monde** (Anyone). L'application n'envoie pas de compte Google ; l'URL doit répondre sans connexion.
-7. Copier l'URL qui se termine par `/exec` (pas `/dev`).
-8. Dans l'application, Réglages → coller cette URL → Enregistrer → Synchroniser maintenant.
+1. Créer le compte et la base (une fois, avec le mot de passe du superutilisateur `postgres`) :
+   ```powershell
+   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -v pw=MOT_DE_PASSE_BOUTIK -f server/setup.sql
+   ```
+2. Copier `server/.env.example` en `server/.env`. Remplir `DATABASE_URL` avec le mot de passe choisi, et `SYNC_TOKEN` avec un secret généré par la commande indiquée dans le fichier.
+3. Lancer le serveur : `npm run server`. Il crée la table au premier démarrage et écoute sur le port 8787.
+4. Rendre le serveur joignable en **HTTPS** depuis les caisses (voir ci-dessous).
+5. Dans l'application, Réglages → coller `https://ADRESSE_PUBLIQUE/sync/SYNC_TOKEN` → Enregistrer → Synchroniser maintenant.
 
-Le classeur reçoit les opérations. Une vente déjà envoyée (même identifiant) est ignorée. Les feuilles Produits, Ventes, etc. sont des vues recalculées pour lire le classeur sans ouvrir l'application. La feuille `Operations` est la source. Après une modification du script, il faut **un nouveau déploiement** (ou une nouvelle version du déploiement) : l'ancienne URL ne prend pas le code tout seul.
+L'application est servie en HTTPS. Un navigateur refuse donc d'appeler une adresse `http://`, et le port 5432 de Postgres n'est pas une adresse web. Il faut un tunnel HTTPS vers `http://localhost:8787`, par exemple Cloudflare Tunnel (avec un nom de domaine), ngrok (un domaine fixe gratuit) ou Tailscale Funnel. Évitez les tunnels dont l'adresse change à chaque démarrage : il faudrait la recoller sur chaque caisse.
 
-On peut aussi donner l'adresse de l'application suivie de `?script=` et de l'URL encodée. Le téléphone enregistre le script et télécharge la boutique.
+Le PC doit rester allumé, connecté, avec le serveur lancé. S'il est éteint, les caisses continuent d'encaisser et gardent les ventes en attente jusqu'à son retour.
 
-Partagez le classeur seulement avec le gérant. Il contient les codes PIN en clair, et l'URL du script est un secret : quiconque l'a peut lire et écrire le journal.
+On peut aussi donner l'adresse de l'application suivie de `?serveur=` et de l'adresse encodée. Le téléphone l'enregistre et télécharge la boutique.
+
+L'adresse `/sync/SYNC_TOKEN` est un secret : quiconque l'a peut lire et écrire le journal, codes PIN compris. Pour la révoquer, changer `SYNC_TOKEN` dans `server/.env`, relancer le serveur et recoller la nouvelle adresse sur chaque caisse.
+
+### Reprendre les données de Google Sheets
+
+Avant de passer les caisses sur le serveur, copier le journal du classeur (l'ancien script doit encore être déployé) :
+
+```bash
+npm run server:import-sheets -- "https://script.google.com/macros/s/…/exec"
+```
+
+Les numéros de séquence sont conservés : une caisse déjà synchronisée avec le classeur ne retélécharge pas tout. On peut relancer la commande sans créer de doublon. Les ventes faites hors ligne pendant le passage restent en attente sur la caisse et partent vers le serveur dès que sa nouvelle adresse est saisie.
 
 ## Installer sur le téléphone
 
@@ -135,21 +149,21 @@ Partagez le classeur seulement avec le gérant. Il contient les codes PIN en cla
 
 Le verrouillage demande à nouveau le code. Fermer l'onglet verrouille aussi la session.
 
-## Remplacer Google Sheets plus tard
+## Changer de serveur plus tard
 
-L'écran et le calcul du stock ne connaissent pas Google. Ils parlent à l'interface `SyncBackend` (`src/sync/backend.ts`) : `push` d'une liste d'opérations, `pull` depuis un numéro de séquence. L'implémentation actuelle est `src/sync/appsScript.ts`. Une base Supabase (ou une autre) suffit à fournir les deux méthodes, avec les mêmes règles : identifiant d'opération unique, ordre conservé, verrou ou transaction côté serveur. Le reste de l'application ne change pas.
+L'écran et le calcul du stock ne connaissent pas Postgres. Ils parlent à l'interface `SyncBackend` (`src/sync/backend.ts`) : `push` d'une liste d'opérations, `pull` depuis un numéro de séquence. Le client actuel est `src/sync/http.ts`, et le serveur `server/journal.ts`. Une autre base suffit à fournir les deux méthodes, avec les mêmes règles : identifiant d'opération unique, ordre conservé, verrou ou transaction côté serveur. Le reste de l'application ne change pas.
 
 ## Limites de cette version
 
-- Les codes PIN sont stockés en clair dans IndexedDB et dans le classeur. Ce n'est pas un compte en ligne : c'est un code de caisse partagée.
-- L'URL du script est le seul secret d'accès au classeur. Il n'y a pas de compte par personne côté Google.
+- Les codes PIN sont stockés en clair dans IndexedDB et dans la base. Ce n'est pas un compte en ligne : c'est un code de caisse partagée.
+- L'adresse `/sync/…` est le seul secret d'accès au serveur. Il n'y a pas de compte par personne.
+- La synchro dépend du PC qui héberge Postgres : allumé, en ligne, serveur et tunnel lancés.
 - Pas d'avoir, de retour marchandise, ni d'annulation de ticket.
 - Changer le facteur d'une unité plus tard ne réécrit pas le stock déjà entré. L'historique d'une vente garde le facteur et le prix du moment.
 - Deux ventes hors ligne du même reste peuvent laisser un stock négatif après synchro. Il faut alors compter le rayon et faire une entrée de correction.
 - Le bénéfice d'un ticket peut bouger légèrement si une entrée datée d'avant ce ticket arrive d'un autre appareil.
 - Le scan demande une caméra et une page en HTTPS (ou localhost). On peut toujours saisir le code ou chercher le produit.
 - Le crédit est désactivé tant que le gérant ne l'active pas.
-- Les quotas et le temps de réponse de Google Apps Script limitent le rythme de synchro. Un très gros historique peut dépasser la taille de réponse du script.
 - Les périodes du tableau de bord suivent le calendrier d'Abidjan (UTC+0, sans heure d'été).
 - Pas d'impression de ticket ni de plusieurs boutiques dans la même application.
 

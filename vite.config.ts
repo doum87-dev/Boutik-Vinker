@@ -17,8 +17,8 @@ export default defineConfig({
         dir: "ltr",
         display: "standalone",
         orientation: "any",
-        background_color: "#F3EBDD",
-        theme_color: "#12382C",
+        background_color: "#FAFAFA",
+        theme_color: "#FF6900",
         start_url: "./",
         scope: "./",
         icons: [
@@ -34,4 +34,10 @@ export default defineConfig({
       },
     }),
   ],
+  server: {
+    allowedHosts: [".devtunnels.ms"],
+  },
+  preview: {
+    allowedHosts: [".devtunnels.ms"],
+  },
 });

@@ -6,6 +6,7 @@ import { formatFcfa } from "../domain/money";
 import { formatQty } from "../domain/units";
 import { paymentLabel, type PaymentMethod } from "../domain/types";
 import { useLots, useProducts, useSales, useSellers } from "./hooks";
+import { Receipt, type ReceiptData } from "./Receipt";
 import { useSession } from "./session";
 
 const PERIODS: { id: Period; label: string }[] = [
@@ -16,6 +17,7 @@ const PERIODS: { id: Period; label: string }[] = [
 
 export function DashboardPage() {
   const { seller, settings } = useSession();
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const owner = seller.role === "owner";
   const products = useProducts() ?? [];
   const sales = useSales() ?? [];
@@ -145,6 +147,7 @@ export function DashboardPage() {
           ))}
         </section>
       )}
+      {receipt && <Receipt sale={receipt} settings={settings} onClose={() => setReceipt(null)} />}
       <section className="card" style={{ marginTop: 12 }} aria-label="Dernières ventes">
         <h3>Derniers tickets</h3>
         {recent.length === 0 && <p className="muted">Aucune vente enregistrée.</p>}
@@ -156,6 +159,7 @@ export function DashboardPage() {
                 <span className="badge">{paymentLabel(sale.paymentMethod)}</span>
               </div>
               <p className="muted">{sale.sellerName} · {sale.lines.map((line) => `${formatQty(line.quantity)} ${line.unitName} ${line.productName}`).join(", ")}</p>
+              <button type="button" className="text-btn" onClick={() => setReceipt(sale)}>Reçu</button>
             </article>
           ))}
         </div>
@@ -165,10 +169,10 @@ export function DashboardPage() {
 }
 
 function payColor(method: PaymentMethod): string {
-  if (method === "especes") return "#12382c";
-  if (method === "orange_money") return "#e07a2f";
-  if (method === "mtn_momo") return "#c9a227";
-  if (method === "moov_money") return "#1f6f8a";
-  if (method === "wave") return "#1f7a8a";
-  return "#6e655c";
+  if (method === "especes") return "#1e2939";
+  if (method === "orange_money") return "#ff6900";
+  if (method === "mtn_momo") return "#f0b100";
+  if (method === "moov_money") return "#104e64";
+  if (method === "wave") return "#00b8db";
+  return "#6a7282";
 }
