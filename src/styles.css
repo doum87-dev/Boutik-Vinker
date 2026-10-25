@@ -390,6 +390,31 @@ a { color: inherit; }
   max-height: min(92dvh, 820px);
   overflow: auto;
 }
+.modal.wide { width: min(680px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.owner-actions { margin: -4px 0 14px; }
+.offer { margin-bottom: 16px; }
+.catalogue-note {
+  background: #f6efe2;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 10px 0;
+}
+.catalogue-note p + p, .catalogue-note ul { margin-top: 6px; }
+.catalogue-list { display: grid; gap: 6px; margin: 8px 0 12px; max-height: 240px; overflow: auto; min-height: 0; }
+.modal.wide .actions { flex: none; }
+.catalogue-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.catalogue-row input { width: 22px; height: 22px; margin-top: 4px; flex: none; }
+.catalogue-row small { display: block; color: var(--muted); }
+.catalogue-row:has(input:disabled) { opacity: 0.55; }
 .video-wrap { background: #111; border-radius: 16px; overflow: hidden; margin: 8px 0 12px; }
 .video-wrap video { width: 100%; max-height: 280px; object-fit: cover; display: block; }
 .sr-only {

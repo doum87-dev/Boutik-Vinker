@@ -123,6 +123,38 @@ export async function saveProduct(input: ProductInput): Promise<void> {
   await commitOperation(op("product.upsert", { ...input, barcode: input.barcode.trim() }, input.updatedAt));
 }
 
+const projectionTables = [db.operations, db.products, db.sales, db.stockEntries, db.customers, db.repayments, db.sellers, db.settings, db.lots, db.meta];
+
+export async function saveProducts(inputs: ProductInput[]): Promise<void> {
+  if (!inputs.length) return;
+  for (const input of inputs) {
+    const message = validateProduct(input);
+    if (message) throw new Error(`${input.name} : ${message}`);
+  }
+  await db.transaction("rw", projectionTables, async () => {
+    const stored = await db.products.toArray();
+    const barcodes = new Map(
+      stored.filter((product) => product.barcode && !product.archived).map((product) => [product.barcode, product]),
+    );
+    const batch = new Set<string>();
+    for (const input of inputs) {
+      const code = input.barcode.trim();
+      if (!code) continue;
+      const clash = barcodes.get(code);
+      if ((clash && clash.id !== input.id) || batch.has(code)) {
+        throw new Error(clash ? `Ce code-barres est déjà utilisé par ${clash.name}.` : `Le code-barres ${code} est en double dans le fichier.`);
+      }
+      batch.add(code);
+    }
+    for (const input of inputs) {
+      const operation = op("product.upsert", { ...input, name: input.name.trim(), barcode: input.barcode.trim() }, input.updatedAt);
+      const existing = await db.operations.get(operation.id);
+      if (!existing) await db.operations.add({ ...operation, synced: false, seq: null });
+    }
+    await writeProjections(reduceAll(await db.operations.toArray()));
+  });
+}
+
 export async function saveCustomer(customer: Customer): Promise<void> {
   if (!customer.name.trim()) throw new Error("Indiquez le nom du client.");
   await commitOperation(op("customer.upsert", customer, customer.updatedAt));
