@@ -8,6 +8,7 @@ import "@fontsource/sora/700.css";
 import "@fontsource/sora/800.css";
 import { rebuildProjections } from "./db/repository";
 import { captureServerFromLocation } from "./sync/config";
+import { enrollPendingInvite } from "./sync/enrollment";
 import App from "./App";
 import "./styles.css";
 
@@ -19,7 +20,9 @@ if (import.meta.env.PROD) {
 const root = document.getElementById("root");
 if (!root) throw new Error("Racine introuvable");
 
-void rebuildProjections()
+void enrollPendingInvite()
+  .catch(() => undefined)
+  .then(() => rebuildProjections())
   .catch(() => undefined)
   .finally(() => {
     createRoot(root).render(

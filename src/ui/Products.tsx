@@ -119,7 +119,6 @@ function ProductForm({ existing, initialBarcode, onDone }: { existing?: ProductI
       <div className="page-head">
         <div>
           <h2>{existing ? "Modifier le produit" : "Nouveau produit"}</h2>
-          <p className="lede">L'unité de base porte le stock. Les autres unités se convertissent toutes seules.</p>
         </div>
         <Link to="/produits">Retour aux produits</Link>
       </div>
@@ -144,7 +143,6 @@ function ProductForm({ existing, initialBarcode, onDone }: { existing?: ProductI
         <label className="field"><span>Seuil d'alerte</span><input value={threshold} onChange={(event) => setThreshold(event.target.value)} inputMode="decimal" required /></label>
       </div>
       <h3>Autres unités</h3>
-      <p className="lede">Exemple : paquet de 6, facteur 6, si l'unité de base est la bouteille. Ou sac de 25 kg, facteur 25.</p>
       {extras.map((extra, index) => (
         <div className="unit-card" key={extra.id}>
           <div className="form-grid two">

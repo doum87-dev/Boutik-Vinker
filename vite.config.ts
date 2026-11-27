@@ -17,8 +17,8 @@ export default defineConfig({
         dir: "ltr",
         display: "standalone",
         orientation: "any",
-        background_color: "#FAFAFA",
-        theme_color: "#FF6900",
+        background_color: "#FFFFFF",
+        theme_color: "#0AA5CA",
         start_url: "./",
         scope: "./",
         icons: [

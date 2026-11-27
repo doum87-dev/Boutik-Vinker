@@ -149,7 +149,6 @@ export function SalePage() {
         <div className="page-head">
           <div>
             <h2>Vente</h2>
-            <p className="lede">Scannez ou cherchez, puis encaisser.</p>
           </div>
         </div>
         <div className="toolbar">
@@ -233,7 +232,6 @@ export function SalePage() {
             <p className="kicker">{paymentLabel(done.method)}</p>
             <h2>Vente enregistrée</h2>
             <p className="money">{formatFcfa(done.total)}</p>
-            <p className="lede">Le ticket est dans la boutique, même si le réseau est coupé.</p>
             <button type="button" className="primary" onClick={() => { setReceipt(done.sale); setDone(null); }}>Voir le reçu</button>
             <button type="button" className="primary green" onClick={() => setDone(null)}>Nouvelle vente</button>
           </div>
@@ -322,7 +320,6 @@ function CartPanel(props: {
       <button type="button" className="checkout" disabled={props.busy || props.lines.length === 0 || Boolean(props.issue)} onClick={props.onCheckout}>
         {props.busy ? "Enregistrement…" : `Encaisser ${formatFcfa(props.total)}`}
       </button>
-      {!props.creditEnabled && <p className="lede">Le crédit client est désactivé.</p>}
     </aside>
   );
 }

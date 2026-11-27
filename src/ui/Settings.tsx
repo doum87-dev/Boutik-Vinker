@@ -4,10 +4,10 @@ import { db } from "../db/db";
 import { saveSeller, saveSettings } from "../db/repository";
 import { verifyPin } from "../domain/pin";
 import { validatePin } from "../domain/validate";
-import { getServerUrl, setServerUrl } from "../sync/config";
+import { disconnect, setServerUrl } from "../sync/config";
+import { Devices } from "./Devices";
 import { Mark } from "./icons";
 import { useSession } from "./session";
-import { useSync } from "./sync-context";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -42,10 +42,8 @@ function toLogo(file: File): Promise<string> {
 
 export function SettingsPage() {
   const { seller, settings, lock } = useSession();
-  const sync = useSync();
   const [storeName, setStoreName] = useState(settings?.storeName ?? "");
   const [days, setDays] = useState(String(settings?.expiryAlertDays ?? 7));
-  const [server, setServer] = useState(getServerUrl());
   const [message, setMessage] = useState<string | null>(null);
   const [name, setName] = useState(seller.name);
   const [currentPin, setCurrentPin] = useState("");
@@ -76,7 +74,6 @@ export function SettingsPage() {
       return;
     }
     await persist({ ...settings!, storeName: storeName.trim(), expiryAlertDays: alertDays, updatedAt: new Date().toISOString() });
-    setServerUrl(server);
     setMessage("Réglages enregistrés.");
   }
 
@@ -136,6 +133,7 @@ export function SettingsPage() {
     if (!window.confirm("Effacer les données de cet appareil ? La base du serveur, s'il y en a un, n'est pas modifiée.")) return;
     lock();
     await db.delete();
+    disconnect();
     setServerUrl("");
     window.location.reload();
   }
@@ -145,7 +143,6 @@ export function SettingsPage() {
       <div className="page-head">
         <div>
           <h2>Réglages</h2>
-          <p className="lede">La boutique, le crédit et la synchronisation.</p>
         </div>
       </div>
       <form className="card" style={{ marginBottom: 12 }} onSubmit={(event) => void saveOwnProfile(event)}>
@@ -166,7 +163,6 @@ export function SettingsPage() {
         <h3>Logo de la boutique</h3>
         <div style={{ display: "flex", gap: 14, alignItems: "center", margin: "10px 0" }}>
           <Mark logo={settings.logo} />
-          <p className="lede" style={{ margin: 0 }}>Une image carrée de préférence. Elle s'affiche sur l'écran de connexion et dans le menu.</p>
         </div>
         <div className="actions">
           <label className="primary" style={{ cursor: "pointer" }}>
@@ -179,25 +175,18 @@ export function SettingsPage() {
       <form className="card" onSubmit={(event) => void saveProfile(event)}>
         <label className="field"><span>Nom de la supérette</span><input value={storeName} onChange={(event) => setStoreName(event.target.value)} /></label>
         <label className="field"><span>Alerte de péremption (jours)</span><input value={days} onChange={(event) => setDays(event.target.value)} inputMode="numeric" /></label>
-        <label className="field">
-          <span>Adresse du serveur</span>
-          <input value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://…/sync/…" inputMode="url" />
-        </label>
-        <p className="lede">Laissez vide pour travailler seulement sur cet appareil. Les ventes ne sont pas perdues : elles partent dès que le réseau revient.</p>
         {message && <p className="ok-note">{message}</p>}
         <div className="actions">
           <button className="primary green" type="submit">Enregistrer</button>
-          <button type="button" className="primary" onClick={() => { setServerUrl(server); void sync.sync(true); }}>Synchroniser maintenant</button>
         </div>
       </form>
+      <Devices />
       <section className="card" style={{ marginTop: 12 }}>
         <h3>Crédit client</h3>
-        <p className="lede">Désactivé par défaut. Quand il est actif, un ticket peut être mis sur l'ardoise d'un client.</p>
         <button type="button" className="primary" onClick={() => void toggleCredit()}>{settings.creditEnabled ? "Désactiver le crédit" : "Activer le crédit"}</button>
       </section>
       <section className="card" style={{ marginTop: 12 }}>
         <h3>Installer sur le téléphone</h3>
-        <p className="lede">Chrome ou Safari : menu du navigateur, puis « Ajouter à l'écran d'accueil ». L'icône ouvre la caisse même sans réseau.</p>
         {install && <button type="button" className="primary" onClick={() => void install.prompt()}>Installer l'application</button>}
       </section>
       <section className="card" style={{ marginTop: 12 }}>

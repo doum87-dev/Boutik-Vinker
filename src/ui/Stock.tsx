@@ -25,7 +25,6 @@ export function StockPage() {
       <div className="page-head">
         <div>
           <h2>Réapprovisionnement</h2>
-          <p className="lede">Chaque entrée met à jour le stock et le coût moyen.</p>
         </div>
         <button type="button" className="primary" onClick={() => setOpen(true)}>Nouvelle entrée</button>
       </div>

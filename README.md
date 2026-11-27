@@ -24,7 +24,7 @@ L'application est une PWA. Le service worker met en cache l'écran (on peut l'in
 
 Chaque action (produit, entrée, vente, remboursement, vendeur, réglage) est une opération avec un identifiant unique. Elle est appliquée tout de suite en local et posée dans une file d'attente. Quand le réseau est là, la file est envoyée au serveur de synchronisation. Le serveur prend un verrou Postgres pour que deux caisses n'écrivent pas en même temps, et ignore une opération déjà reçue : un renvoi après une coupure ne double pas une vente.
 
-Un deuxième téléphone peut rejoindre la boutique : dans l'écran d'accueil, « Rejoindre une boutique », ou en ouvrant l'adresse avec `?serveur=` suivi de l'adresse du serveur. Il récupère l'historique et peut encaisser hors ligne à son tour.
+Un deuxième téléphone rejoint la boutique avec une invitation du gérant (Réglages → Synchronisation et appareils → Inviter un appareil). Il récupère l'historique et peut encaisser hors ligne à son tour.
 
 Le stock affiché est recalculé en rejouant le journal, dans l'ordre de la date puis de l'identifiant. Deux appareils qui vendent hors ligne le même dernier paquet enregistrent tous les deux la vente. Au moment de la synchro, le stock peut devenir négatif : c'est le signal pour le gérant de vérifier le rayon. Sur un seul appareil, la vente au-delà du stock est refusée.
 
@@ -116,18 +116,24 @@ Le journal partagé est la table `operations` d'une base PostgreSQL. Les caisses
    ```powershell
    & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -v pw=MOT_DE_PASSE_BOUTIK -f server/setup.sql
    ```
-2. Copier `server/.env.example` en `server/.env`. Remplir `DATABASE_URL` avec le mot de passe choisi, et `SYNC_TOKEN` avec un secret généré par la commande indiquée dans le fichier.
+2. Copier `server/.env.example` en `server/.env`. Remplir `DATABASE_URL` avec le mot de passe choisi.
 3. Lancer le serveur : `npm run server`. Il crée la table au premier démarrage et écoute sur le port 8787.
 4. Rendre le serveur joignable en **HTTPS** depuis les caisses (voir ci-dessous).
-5. Dans l'application, Réglages → coller `https://ADRESSE_PUBLIQUE/sync/SYNC_TOKEN` → Enregistrer → Synchroniser maintenant.
+5. Inscrire le premier appareil gérant : `npm run server:invite -- owner` affiche un code à usage unique (valable 10 minutes). Ouvrir `https://ADRESSE_APP/?serveur=https://ADRESSE_PUBLIQUE&invite=CODE` sur cet appareil, ou saisir l'adresse et le code dans « Rejoindre une boutique » / Réglages.
 
 L'application est servie en HTTPS. Un navigateur refuse donc d'appeler une adresse `http://`, et le port 5432 de Postgres n'est pas une adresse web. Il faut un tunnel HTTPS vers `http://localhost:8787`, par exemple Cloudflare Tunnel (avec un nom de domaine), ngrok (un domaine fixe gratuit) ou Tailscale Funnel. Évitez les tunnels dont l'adresse change à chaque démarrage : il faudrait la recoller sur chaque caisse.
 
 Le PC doit rester allumé, connecté, avec le serveur lancé. S'il est éteint, les caisses continuent d'encaisser et gardent les ventes en attente jusqu'à son retour.
 
-On peut aussi donner l'adresse de l'application suivie de `?serveur=` et de l'adresse encodée. Le téléphone l'enregistre et télécharge la boutique.
+### Appareils et invitations
 
-L'adresse `/sync/SYNC_TOKEN` est un secret : quiconque l'a peut lire et écrire le journal, codes PIN compris. Pour la révoquer, changer `SYNC_TOKEN` dans `server/.env`, relancer le serveur et recoller la nouvelle adresse sur chaque caisse.
+Aucun secret durable ne se trouve dans un lien. Le gérant crée une invitation : un code à usage unique, valable 10 minutes. Le nouvel appareil l'échange contre sa propre clé, que le serveur ne conserve que sous forme de hachage. Un lien d'invitation ressemble à `https://ADRESSE_APP/?serveur=https://ADRESSE_PUBLIQUE&invite=CODE` ; l'application retire ces paramètres de la barre d'adresse après lecture.
+
+- **Appareil gérant** : peut tout modifier (produits, stock, vendeurs, réglages) et inviter ou retirer des appareils.
+- **Caisse** : encaisse (ventes, remboursements, clients). Le serveur refuse les modifications de la boutique envoyées par une caisse.
+- **Retrait** : Réglages → Appareils connectés → Retirer. L'appareil perd l'accès à la prochaine synchronisation ; ses données locales restent sur lui.
+- Un seul gérant par boutique : le serveur refuse un second gérant ou une rétrogradation.
+- Essais limités par adresse (inscription et synchronisation) pour freiner la devinette de codes.
 
 ### Reprendre les données de Google Sheets
 
@@ -155,8 +161,8 @@ L'écran et le calcul du stock ne connaissent pas Postgres. Ils parlent à l'int
 
 ## Limites de cette version
 
-- Les codes PIN sont stockés en clair dans IndexedDB et dans la base. Ce n'est pas un compte en ligne : c'est un code de caisse partagée.
-- L'adresse `/sync/…` est le seul secret d'accès au serveur. Il n'y a pas de compte par personne.
+- Les codes PIN sont stockés hachés et salés (PBKDF2), mais un PIN à 4 chiffres reste faible face à quelqu'un qui détient les données. Les clés d'appareil et les invitations protègent l'accès ; le PIN identifie seulement la personne devant l'écran.
+- Le serveur identifie l'appareil, pas la personne : il ne sait pas quel vendeur agit. Une caisse ne peut rien modifier dans la boutique, mais un appareil gérant le peut.
 - La synchro dépend du PC qui héberge Postgres : allumé, en ligne, serveur et tunnel lancés.
 - Pas d'avoir, de retour marchandise, ni d'annulation de ticket.
 - Changer le facteur d'une unité plus tard ne réécrit pas le stock déjà entré. L'historique d'une vente garde le facteur et le prix du moment.

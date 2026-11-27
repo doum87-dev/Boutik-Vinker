@@ -55,7 +55,6 @@ export function SellersPage() {
       <div className="page-head">
         <div>
           <h2>Vendeurs</h2>
-          <p className="lede">Chaque personne a son code. Le gérant voit les bénéfices et les coûts.</p>
         </div>
       </div>
       <form className="card" onSubmit={(event) => void add(event)}>

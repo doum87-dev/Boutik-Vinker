@@ -51,7 +51,6 @@ export function DashboardPage() {
         <div>
           <p className="kicker">{formatLongDate()}</p>
           <h2>{greeting()}, {seller.name.split(" ")[0]}</h2>
-          <p className="lede">{owner ? "L'état de la boutique." : "Vos ventes sur cet appareil."}</p>
         </div>
         <div className="tabs" role="tablist" aria-label="Période">
           {PERIODS.map((item) => (
@@ -105,7 +104,6 @@ export function DashboardPage() {
               </div>
             </div>
           ))}
-          <p className="lede" style={{ marginTop: 8 }}>Les espèces servent au comptage de fin de journée.</p>
         </section>
         <section className="card" aria-label="Meilleures ventes">
           <h3>Meilleures ventes</h3>

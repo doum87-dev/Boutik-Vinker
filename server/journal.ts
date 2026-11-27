@@ -74,6 +74,8 @@ export async function pushOperations(
   pool: pg.Pool,
   incoming: IncomingOperation[],
   seqs?: Map<string, number>,
+  /** Per-device rule: operations it returns false for are rejected. */
+  policy?: (op: IncomingOperation) => boolean,
 ): Promise<Array<{ id: string; status: "applied" | "duplicate" | "rejected"; seq: number }>> {
   for (const op of incoming) {
     if (!op || !op.id || !op.type || !op.createdAt) throw new Error("Opération incomplète.");
@@ -98,7 +100,7 @@ export async function pushOperations(
         results.push({ id: op.id, status: "duplicate", seq: Number(existing.rows[0].seq) });
         continue;
       }
-      if (!seqs && !acceptsOperation(roles, op)) {
+      if ((policy && !policy(op)) || (!seqs && !acceptsOperation(roles, op))) {
         results.push({ id: op.id, status: "rejected", seq: 0 });
         continue;
       }

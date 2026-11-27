@@ -22,10 +22,10 @@ export function Mark({ logo }: { logo?: string }) {
   if (logo) return <img className="mark" src={logo} alt="" style={{ objectFit: "cover" }} />;
   return (
     <svg className="mark" viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="10" fill="#FF6900" />
+      <rect width="64" height="64" rx="10" fill="#0AA5CA" />
       <rect x="10" y="14" width="44" height="12" rx="3" fill="#FFFFFF" />
       <rect x="16" y="32" width="32" height="20" rx="3" fill="#FFFFFF" />
-      <rect x="28" y="38" width="8" height="14" rx="1.5" fill="#FF6900" />
+      <rect x="28" y="38" width="8" height="14" rx="1.5" fill="#0AA5CA" />
     </svg>
   );
 }

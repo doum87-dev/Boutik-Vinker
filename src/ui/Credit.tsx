@@ -30,7 +30,7 @@ export function CreditPage() {
     return (
       <div>
         <h2>Crédit client</h2>
-        <p className="lede">Le crédit est désactivé. Les ventes se font uniquement au comptant : espèces, Orange Money, MTN MoMo, Moov Money ou Wave.</p>
+        <p className="lede">Le crédit est désactivé.</p>
         {seller.role === "owner" && <p><Link to="/reglages">Activer le crédit dans les réglages</Link></p>}
       </div>
     );
@@ -63,7 +63,6 @@ export function CreditPage() {
       <div className="page-head">
         <div>
           <h2>Crédit client</h2>
-          <p className="lede">Suivez les ardoises et les remboursements.</p>
         </div>
       </div>
       <form className="card" onSubmit={(event) => void addCustomer(event)}>

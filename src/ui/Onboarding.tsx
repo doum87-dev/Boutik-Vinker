@@ -1,13 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buildDemoOperations } from "../domain/demo";
 import { createId } from "../domain/id";
 import type { Seller, Settings } from "../domain/types";
 import { validatePin } from "../domain/validate";
 import { importOperations, saveSeller, saveSettings } from "../db/repository";
-import { getServerUrl, setServerUrl } from "../sync/config";
-import { createHttpBackend } from "../sync/http";
+import { deviceLabel, disconnect, getDeviceKey, getPendingInvite, getServerUrl, normalizeServerUrl, setDeviceKey, setDeviceRole, setPendingInvite, setServerUrl } from "../sync/config";
+import { createHttpBackend, enroll } from "../sync/http";
 import { syncWithBackend } from "../sync/engine";
 import { Mark } from "./icons";
+
+/** Swaps the invitation code for this device's key (if needed), then pulls the shop. */
+async function joinShop(serverUrl: string, code: string): Promise<void> {
+  const url = normalizeServerUrl(serverUrl);
+  if (!url) throw new Error("Collez l'adresse du serveur.");
+  if (code.trim()) {
+    const enrolled = await enroll(url, code, deviceLabel());
+    setServerUrl(url);
+    setDeviceKey(enrolled.key);
+    setDeviceRole(enrolled.role);
+    setPendingInvite("");
+  } else if (!getDeviceKey()) {
+    throw new Error("Entrez le code d'invitation donné par le gérant.");
+  }
+  await syncWithBackend(createHttpBackend(url, getDeviceKey()));
+}
 
 export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void }) {
   const [storeName, setStoreName] = useState("Supérette");
@@ -15,19 +31,32 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [server, setServer] = useState(getServerUrl());
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Opened from a sync link: this device joins the existing shop, it cannot create one.
+  // Opened from an invitation link: this device joins the existing shop, it cannot create one.
   const [joinOnly] = useState(() => Boolean(getServerUrl()));
   const [joinOpen, setJoinOpen] = useState(joinOnly);
+  const started = useRef(false);
+
+  async function runJoin(serverUrl: string, joinCode: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await joinShop(serverUrl, joinCode);
+      setError("Aucune boutique trouvée sur ce serveur. Demandez une nouvelle invitation au gérant.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Connexion impossible.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
-    if (!joinOnly) return;
-    setBusy(true);
-    void syncWithBackend(createHttpBackend(getServerUrl()))
-      .then(() => setError("Aucune boutique trouvée sur ce serveur. Vérifiez le lien."))
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "Synchronisation impossible."))
-      .finally(() => setBusy(false));
+    if (!joinOnly || started.current) return;
+    started.current = true;
+    const invite = getPendingInvite();
+    if (invite || getDeviceKey()) void runJoin(getServerUrl(), invite);
   }, [joinOnly]);
 
   async function createStore(event: React.FormEvent) {
@@ -85,52 +114,59 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
     }
   }
 
-  async function join(event: React.FormEvent) {
+  function join(event: React.FormEvent) {
     event.preventDefault();
-    if (!server.trim()) {
-      setError("Collez l'adresse du serveur.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      setServerUrl(server);
-      await syncWithBackend(createHttpBackend(server.trim()));
-      setError("Aucune boutique trouvée sur ce serveur. Vérifiez le lien.");
-      setBusy(false);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Synchronisation impossible.");
-      setBusy(false);
-    }
+    void runJoin(server, code);
   }
+
+  function otherServer() {
+    setServerUrl("");
+    disconnect();
+    window.location.reload();
+  }
+
+  const joinForm = (
+    <form onSubmit={join} style={{ marginTop: 8 }}>
+      {!joinOnly && (
+        <label className="field">
+          <span>Adresse du serveur</span>
+          <input value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://…" inputMode="url" />
+        </label>
+      )}
+      <label className="field">
+        <span>Code d'invitation</span>
+        <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="XXXX-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" />
+      </label>
+      <button className="primary" type="submit" disabled={busy}>Rejoindre</button>
+    </form>
+  );
 
   return (
     <main className="gate">
       <div className="gate-card">
         <Mark />
         <h1>Boutik-Vinker</h1>
-        <p className="lede">La caisse et le stock de la supérette, sur le téléphone comme au comptoir. Tout reste enregistré même quand le réseau coupe.</p>
         {!joinOnly && (
-        <form onSubmit={(event) => void createStore(event)} style={{ marginTop: 18 }}>
-          <label className="field">
-            <span>Nom de la supérette</span>
-            <input value={storeName} onChange={(event) => setStoreName(event.target.value)} required />
-          </label>
-          <label className="field">
-            <span>Votre nom</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required />
-          </label>
-          <label className="field">
-            <span>Code PIN</span>
-            <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" placeholder="4 chiffres" required />
-          </label>
-          <label className="field">
-            <span>Confirmer le code</span>
-            <input value={confirm} onChange={(event) => setConfirm(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" required />
-          </label>
-          {error && <p className="alert" role="alert">{error}</p>}
-          <button className="primary green" type="submit" disabled={busy}>Créer la boutique</button>
-        </form>
+          <form onSubmit={(event) => void createStore(event)} style={{ marginTop: 18 }}>
+            <label className="field">
+              <span>Nom de la supérette</span>
+              <input value={storeName} onChange={(event) => setStoreName(event.target.value)} required />
+            </label>
+            <label className="field">
+              <span>Votre nom</span>
+              <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required />
+            </label>
+            <label className="field">
+              <span>Code PIN</span>
+              <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" placeholder="4 chiffres" required />
+            </label>
+            <label className="field">
+              <span>Confirmer le code</span>
+              <input value={confirm} onChange={(event) => setConfirm(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" required />
+            </label>
+            {error && <p className="alert" role="alert">{error}</p>}
+            <button className="primary green" type="submit" disabled={busy}>Créer la boutique</button>
+          </form>
         )}
         {!joinOnly && (
           <div className="actions" style={{ marginTop: 14 }}>
@@ -142,17 +178,13 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
           <>
             <p className="lede" style={{ marginTop: 14 }}>{busy ? "Connexion à votre boutique…" : "Cet appareil rejoint une boutique existante."}</p>
             {error && <p className="alert" role="alert">{error}</p>}
-            {!busy && <button type="button" className="primary" onClick={() => window.location.reload()}>Réessayer</button>}
           </>
         )}
-        {joinOpen && !joinOnly && (
-          <form onSubmit={(event) => void join(event)} style={{ marginTop: 8 }}>
-            <label className="field">
-              <span>Adresse du serveur</span>
-              <input value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://…/sync/…" inputMode="url" />
-            </label>
-            <button className="primary" type="submit" disabled={busy}>Synchroniser</button>
-          </form>
+        {joinOpen && joinForm}
+        {joinOnly && !busy && (
+          <div className="actions" style={{ marginTop: 10 }}>
+            <button type="button" className="text-btn" onClick={otherServer}>Changer de serveur</button>
+          </div>
         )}
         {!joinOnly && <p className="lede" style={{ marginTop: 16 }}>L'exemple ouvre la Supérette Akwaba. Gérante Awa Koné, code 1234. Vendeur Kouamé Yao, code 5678.</p>}
       </div>

@@ -1,28 +1,36 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import pg from "pg";
+import { authenticate, canPush, createInvite, type Device, enrollDevice, ensureAuthSchema, FailureLimiter, listDevices, revokeDevice } from "./auth.ts";
 import { ensureSchema, pullOperations, pushOperations } from "./journal.ts";
 
 /**
- * Boutik-Vinker sync server: the caisses POST to /sync/<SYNC_TOKEN>.
- * The token in the address is the only secret.
- * The client sends JSON as text/plain, so browsers do not send a CORS preflight.
+ * Boutik-Vinker sync server. Every request is a POST with a JSON body sent as
+ * text/plain (no CORS preflight). Devices prove themselves with their own key;
+ * a new device first swaps a one-time invitation code for a key (POST /enroll).
+ *   /enroll   { code, name }                  -> { key, role }
+ *   /sync     { key, action: push|pull, … }   -> journal
+ *   /invite   { key, role }                   -> one-time code (owner device)
+ *   /devices  { key, action: list|revoke, id } (owner device)
  */
 
 const envFile = new URL("./.env", import.meta.url);
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const DATABASE_URL = process.env.DATABASE_URL;
-const SYNC_TOKEN = process.env.SYNC_TOKEN ?? "";
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY = 5 * 1024 * 1024;
 
 if (!DATABASE_URL) throw new Error("DATABASE_URL manquant (server/.env).");
-if (SYNC_TOKEN.length < 24) throw new Error("SYNC_TOKEN manquant ou trop court (24 caractères minimum, server/.env).");
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 5 });
 await ensureSchema(pool);
+await ensureAuthSchema(pool);
+
+// Guessing a code or a key is slowed down per address and, more loosely, overall.
+const enrollByIp = new FailureLimiter(8, 10 * 60_000);
+const enrollAll = new FailureLimiter(30, 10 * 60_000);
+const authByIp = new FailureLimiter(30, 10 * 60_000);
 
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
@@ -33,12 +41,6 @@ function send(res: ServerResponse, status: number, body: unknown): void {
     "Cache-Control": "no-store",
   });
   res.end(JSON.stringify(body));
-}
-
-function tokenMatches(candidate: string): boolean {
-  const a = Buffer.from(candidate);
-  const b = Buffer.from(SYNC_TOKEN);
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 async function readBody(req: IncomingMessage): Promise<string> {
@@ -52,25 +54,84 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function clientIp(req: IncomingMessage): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
+  return first || req.socket.remoteAddress || "?";
+}
+
+type Body = Record<string, unknown>;
+
+async function deviceFor(req: IncomingMessage, res: ServerResponse, body: Body): Promise<Device | null> {
+  const ip = clientIp(req);
+  if (authByIp.blocked(ip)) {
+    send(res, 429, { ok: false, error: "Trop d'essais. Réessayez dans quelques minutes." });
+    return null;
+  }
+  const device = await authenticate(pool, body.key);
+  if (!device) {
+    authByIp.fail(ip);
+    send(res, 401, { ok: false, error: "Appareil non autorisé. Demandez une nouvelle invitation au gérant." });
+    return null;
+  }
+  return device;
+}
+
 const server = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
   if (req.method === "OPTIONS") return send(res, 204, null);
-  if (req.method === "GET" && path === "/") return send(res, 200, { ok: true, service: "boutik-vinker", version: 2 });
-
-  const match = /^\/sync\/([^/]+)$/.exec(path);
-  if (!match || !tokenMatches(decodeURIComponent(match[1]))) return send(res, 404, { ok: false, error: "Adresse de synchronisation inconnue." });
-  if (req.method !== "POST") return send(res, 405, { ok: false, error: "Méthode non permise." });
+  if (req.method === "GET" && path === "/") return send(res, 200, { ok: true, service: "boutik-vinker", version: 3 });
+  if (req.method !== "POST" || !["/enroll", "/sync", "/invite", "/devices"].includes(path)) {
+    return send(res, 404, { ok: false, error: "Adresse inconnue." });
+  }
 
   try {
-    const body = JSON.parse(await readBody(req)) as { action?: string; operations?: unknown; sinceSeq?: unknown };
-    if (body.action === "push") {
-      const operations = Array.isArray(body.operations) ? body.operations : [];
-      return send(res, 200, { ok: true, results: await pushOperations(pool, operations) });
+    const parsed: unknown = JSON.parse(await readBody(req));
+    if (!parsed || typeof parsed !== "object") return send(res, 400, { ok: false, error: "Requête invalide." });
+    const body = parsed as Body;
+
+    if (path === "/enroll") {
+      const ip = clientIp(req);
+      if (enrollByIp.blocked(ip) || enrollAll.blocked("all")) {
+        return send(res, 429, { ok: false, error: "Trop d'essais. Réessayez dans quelques minutes." });
+      }
+      const enrolled = typeof body.code === "string" ? await enrollDevice(pool, body.code, typeof body.name === "string" ? body.name : "") : null;
+      if (!enrolled) {
+        enrollByIp.fail(ip);
+        enrollAll.fail("all");
+        return send(res, 401, { ok: false, error: "Code invalide, déjà utilisé ou expiré. Demandez-en un nouveau au gérant." });
+      }
+      return send(res, 200, { ok: true, key: enrolled.key, role: enrolled.role, deviceId: enrolled.deviceId });
     }
-    if (body.action === "pull") {
-      return send(res, 200, { ok: true, ...(await pullOperations(pool, Number(body.sinceSeq) || 0)) });
+
+    const device = await deviceFor(req, res, body);
+    if (!device) return;
+
+    if (path === "/sync") {
+      if (body.action === "push") {
+        const operations = Array.isArray(body.operations) ? body.operations : [];
+        const results = await pushOperations(pool, operations, undefined, (op) => canPush(device.role, op.type));
+        return send(res, 200, { ok: true, results, role: device.role });
+      }
+      if (body.action === "pull") {
+        return send(res, 200, { ok: true, role: device.role, ...(await pullOperations(pool, Number(body.sinceSeq) || 0)) });
+      }
+      return send(res, 400, { ok: false, error: "Action inconnue." });
     }
-    return send(res, 400, { ok: false, error: "Action inconnue." });
+
+    if (device.role !== "owner") return send(res, 403, { ok: false, error: "Réservé à un appareil de gérant." });
+
+    if (path === "/invite") {
+      const role = body.role === "owner" ? "owner" : "till";
+      return send(res, 200, { ok: true, ...(await createInvite(pool, role, device.id)) });
+    }
+
+    if (body.action === "revoke") {
+      const id = typeof body.id === "string" ? body.id : "";
+      if (id === device.id) return send(res, 400, { ok: false, error: "Vous ne pouvez pas retirer l'appareil que vous utilisez." });
+      return send(res, 200, { ok: true, revoked: await revokeDevice(pool, id) });
+    }
+    return send(res, 200, { ok: true, currentId: device.id, devices: await listDevices(pool) });
   } catch (error) {
     console.error(error);
     return send(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -78,5 +139,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Boutik-Vinker sync : http://localhost:${PORT}/sync/<SYNC_TOKEN>`);
+  console.log(`Boutik-Vinker sync : http://localhost:${PORT} (appareils inscrits par code d'invitation)`);
 });

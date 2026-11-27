@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../db/db";
-import { createHttpBackend } from "../sync/http";
-import { getServerUrl } from "../sync/config";
+import { AuthError, createHttpBackend } from "../sync/http";
+import { getDeviceKey, getDeviceRole, getServerUrl, isConnected, setDeviceKey } from "../sync/config";
 import { syncWithBackend } from "../sync/engine";
 
 interface SyncValue {
@@ -21,14 +21,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [configured, setConfigured] = useState(() => Boolean(getServerUrl()));
+  const [configured, setConfigured] = useState(() => isConnected());
   const pending = useLiveQuery(() => db.operations.filter((operation) => !operation.synced).count(), [], 0) ?? 0;
 
   const sync = useCallback(async (manual = false) => {
     const url = getServerUrl();
-    setConfigured(Boolean(url));
-    if (!url) {
-      if (manual) setError("Ajoutez l'adresse du serveur dans les réglages.");
+    const key = getDeviceKey();
+    setConfigured(Boolean(url && key));
+    if (!url || !key) {
+      if (manual) setError("Connectez cet appareil avec un code d'invitation (Réglages).");
       return;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -37,9 +38,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
     setSyncing(true);
     try {
-      await syncWithBackend(createHttpBackend(url));
-      setError(null);
+      const { rejected } = await syncWithBackend(createHttpBackend(url, key));
+      setError(
+        rejected
+          ? `${rejected} modification(s) refusée(s) : ${getDeviceRole() === "till" ? "cet appareil est une caisse, seul un appareil gérant modifie la boutique." : "non autorisée par le serveur."}`
+          : null,
+      );
     } catch (caught) {
+      if (caught instanceof AuthError) {
+        setDeviceKey("");
+        setConfigured(false);
+      }
       setError(caught instanceof Error ? caught.message : "Échec de la synchronisation.");
     } finally {
       setSyncing(false);
@@ -55,9 +64,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     const timer = window.setInterval(() => {
-      if (navigator.onLine && getServerUrl()) void sync(false);
+      if (navigator.onLine && isConnected()) void sync(false);
     }, 30_000);
-    if (navigator.onLine && getServerUrl()) void sync(false);
+    if (navigator.onLine && isConnected()) void sync(false);
     return () => {
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);

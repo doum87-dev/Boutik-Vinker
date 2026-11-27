@@ -8,11 +8,14 @@ export interface PushResultItem {
 
 export interface PushResult {
   results: PushResultItem[];
+  /** Type of this device on the server, so the app can explain a refusal. */
+  role?: "owner" | "till";
 }
 
 export interface PullResult {
   operations: Array<SyncOperation & { seq: number }>;
   lastSeq: number;
+  role?: "owner" | "till";
 }
 
 /**

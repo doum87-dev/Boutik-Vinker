@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "server": "node server/index.ts",
     "server:import-sheets": "node server/import-sheets.ts",
-    "server:hash-pins": "node server/hash-pins.ts"
+    "server:hash-pins": "node server/hash-pins.ts",
+    "server:invite": "node server/invite.ts"
   },
   "engines": {
     "node": ">=20"
