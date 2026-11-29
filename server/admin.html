@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Boutik-Vinker · Tour de contrôle</title>
+<style>
+  :root { --bg:#f4f7f9; --card:#fff; --ink:#1d2733; --muted:#66727f; --line:#dde4ea; --brand:#0aa5c8; --brand-ink:#fff; --ok:#14804a; --warn:#b26a00; --danger:#c0392b; --side:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f161c; --card:#18222b; --ink:#e8eef3; --muted:#93a1ae; --line:#27343f; --ok:#4cc38a; --warn:#e5a23a; --danger:#ef7b6e; --side:#131c23; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  h1 { font-size:1.25rem; margin:0; }
+  h2 { font-size:1.02rem; margin:0; }
+  h3 { font-size:.78rem; margin:14px 0 6px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  p { margin:6px 0; }
+  .muted { color:var(--muted); font-size:.88rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin:10px 0; }
+  label { display:grid; gap:4px; font-size:.88rem; color:var(--muted); }
+  input, select { font:inherit; font-size:16px; padding:9px 12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); width:100%; }
+  select.inline { width:auto; padding:6px 8px; }
+  button, a.btn { font:inherit; font-weight:600; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; text-decoration:none; display:inline-block; touch-action:manipulation; }
+  button.primary, a.btn.primary { background:var(--brand); color:var(--brand-ink); border-color:var(--brand); }
+  button.danger { color:var(--danger); border-color:color-mix(in srgb, var(--danger) 40%, var(--line)); }
+  button.small { padding:6px 11px; font-weight:500; font-size:.88rem; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 180px; }
+  .spread { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; }
+  .msg { padding:10px 12px; border-radius:10px; margin:10px 0; }
+  .msg.err { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); }
+  .msg.ok { background:color-mix(in srgb, var(--ok) 14%, transparent); color:var(--ok); }
+  .link { word-break:break-all; font-size:.85rem; user-select:all; background:var(--bg); border-radius:8px; padding:8px 10px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin:10px 0; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; }
+  .kpi b { display:block; font-size:1.5rem; line-height:1.2; }
+  .kpi span { color:var(--muted); font-size:.8rem; }
+  .kpi.alert b, .kpi.bad b { color:var(--danger); } .kpi.good b { color:var(--ok); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--muted); margin-right:6px; vertical-align:middle; }
+  .dot.on { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.off { background:var(--danger); }
+  .badge { font-size:.75rem; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
+  .badge.ok { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 40%, var(--line)); }
+  .badge.warn { color:var(--warn); border-color:color-mix(in srgb, var(--warn) 40%, var(--line)); }
+  .badge.off { color:var(--danger); border-color:color-mix(in srgb, var(--danger) 40%, var(--line)); }
+  .alert-item { display:flex; gap:8px; align-items:flex-start; padding:8px 0; border-top:1px solid var(--line); cursor:pointer; }
+  .alert-item:first-of-type { border-top:0; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0 4px; }
+  .tabs button { padding:7px 12px; font-weight:500; }
+  .tabs button.on { background:var(--brand); border-color:var(--brand); color:var(--brand-ink); }
+  .item { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:9px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .item:first-child { border-top:0; }
+  .stats { display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--muted); font-size:.88rem; margin:6px 0 10px; }
+  .stats b { color:var(--ink); }
+  .empty { text-align:center; color:var(--muted); padding:16px 8px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 4px; }
+  .filters > * { flex:1 1 150px; }
+  .chart { width:100%; height:150px; display:block; }
+  .legend { display:flex; gap:14px; font-size:.8rem; color:var(--muted); margin-top:4px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  td, th { text-align:left; padding:7px 6px; border-top:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; border-top:0; font-size:.8rem; }
+
+  /* layout: sidebar on wide screens, scrolling bar on phones */
+  .shell { display:block; }
+  nav#menu { background:var(--side); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; display:flex; gap:4px; overflow-x:auto; padding:8px 10px; align-items:center; }
+  nav#menu { scrollbar-width:none; }
+  nav#menu::-webkit-scrollbar { display:none; }
+  nav#menu .brand, nav#menu .group, nav#menu .foot { display:none; }
+  nav#menu a { white-space:nowrap; padding:8px 12px; border-radius:10px; color:var(--ink); text-decoration:none; font-weight:500; cursor:pointer; display:flex; align-items:center; gap:8px; }
+  nav#menu a.on { background:var(--brand); color:var(--brand-ink); }
+  nav#menu a .count { font-size:.72rem; background:var(--danger); color:#fff; border-radius:99px; padding:0 7px; }
+  nav#menu a.on .count { background:#fff; color:var(--danger); }
+  #content { padding:14px; max-width:980px; margin:0 auto; }
+  @media (min-width: 820px) {
+    .shell { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
+    nav#menu { position:sticky; top:0; height:100vh; flex-direction:column; align-items:stretch; overflow-y:auto; border-bottom:0; border-right:1px solid var(--line); padding:14px 10px; gap:2px; }
+    nav#menu .brand { display:block; padding:4px 10px 10px; font-weight:800; font-size:1.05rem; }
+    nav#menu .brand small { display:block; font-weight:500; color:var(--muted); font-size:.75rem; }
+    nav#menu .group { display:block; padding:12px 10px 4px; font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+    nav#menu .foot { display:flex; flex-direction:column; gap:6px; margin-top:auto; padding:12px 6px 0; }
+    #content { width:100%; margin:0; max-width:none; padding:20px 26px; }
+  }
+  nav#menu .phone-only { display:flex; }
+  @media (min-width: 820px) { nav#menu .phone-only { display:none; } }
+  [hidden] { display:none !important; }
+  #loginWrap { max-width:420px; margin:12vh auto 0; padding:14px; }
+</style>
+</head>
+<body>
+<div id="loginWrap">
+  <h1 style="margin-bottom:10px">Tour de contrôle</h1>
+  <form id="login" class="card">
+    <label>Clé d'administrateur<input id="key" type="password" autocomplete="current-password" required></label>
+    <p style="margin-top:12px"><button class="primary" type="submit">Se connecter</button></p>
+    <p id="loginErr" class="msg err" hidden></p>
+  </form>
+</div>
+
+<div class="shell" id="shell" hidden>
+  <nav id="menu" aria-label="Menu"></nav>
+  <main id="content">
+    <div class="spread" style="margin-bottom:6px">
+      <h1 id="title"></h1>
+      <span class="row"><span class="muted" id="updated"></span><button type="button" class="small" id="refresh">Actualiser</button></span>
+    </div>
+    <p id="msg" class="msg" hidden></p>
+
+    <div id="result" class="card" hidden>
+      <h2 id="resultTitle"></h2>
+      <p class="muted" id="resultNote"></p>
+      <p class="link" id="resultLink"></p>
+      <div class="row">
+        <a class="btn primary" id="wa" target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a>
+        <button type="button" id="copy">Copier le lien</button>
+        <button type="button" id="closeResult" class="small">Fermer</button>
+      </div>
+    </div>
+
+    <section id="v-overview" hidden>
+      <div class="kpis" id="kpis"></div>
+      <div class="card" id="alertsBox" hidden><h2>À surveiller</h2><div id="alerts"></div></div>
+      <div class="card" id="noAlerts" hidden><span class="dot on"></span>Tout va bien : aucune alerte.</div>
+      <div class="card">
+        <h2>Activité des 14 derniers jours</h2>
+        <svg id="chart" class="chart" role="img" aria-label="Activité par jour"></svg>
+        <div class="legend"><span><i style="background:var(--brand)"></i>Ventes</span><span><i style="background:var(--line)"></i>Autres opérations</span></div>
+      </div>
+      <div class="card"><h2>Boutiques</h2><div id="miniShops"></div></div>
+      <div class="card"><div class="spread"><h2>Dernières actions</h2><a href="#/journal" class="muted">Tout voir</a></div><div id="miniAudit"></div></div>
+    </section>
+
+    <section id="v-server" hidden>
+      <div class="kpis" id="srvKpis"></div>
+      <div class="card"><h2>Trafic depuis le démarrage</h2><div id="traffic"></div></div>
+      <div class="card"><h2>Base de données</h2><div id="dbInfo"></div></div>
+      <div class="card"><h2>Dernières erreurs</h2><div id="srvErrors"></div></div>
+    </section>
+
+    <section id="v-shops" hidden>
+      <form id="create" class="card">
+        <div class="row">
+          <label class="grow">Nouvelle boutique<input id="shopName" maxlength="80" required placeholder="Nom de la boutique, ex. Supérette Akwaba"></label>
+          <button class="primary" type="submit" style="align-self:end">Créer</button>
+        </div>
+      </form>
+      <div id="shops"></div>
+    </section>
+
+    <section id="v-users" hidden>
+      <p class="muted">Tous les utilisateurs de toutes les boutiques. Le code PIN n'est jamais visible. Les changements arrivent sur les appareils à leur prochaine synchronisation.</p>
+      <div class="filters">
+        <input id="uSearch" type="search" placeholder="Rechercher un nom…" aria-label="Rechercher">
+        <select id="uShop" aria-label="Boutique"></select>
+        <select id="uRole" aria-label="Rôle"><option value="">Tous les rôles</option><option value="owner">Gérants</option><option value="seller">Vendeurs</option></select>
+        <select id="uState" aria-label="État"><option value="">Actifs et inactifs</option><option value="1">Actifs</option><option value="0">Inactifs</option></select>
+      </div>
+      <div class="card" id="usersList"></div>
+    </section>
+
+    <section id="v-devices" hidden>
+      <div class="filters">
+        <input id="dSearch" type="search" placeholder="Rechercher un appareil…" aria-label="Rechercher">
+        <select id="dShop" aria-label="Boutique"></select>
+        <select id="dState" aria-label="État">
+          <option value="">Tous les états</option><option value="online">En ligne</option><option value="idle">Hors ligne</option><option value="dormant">Dormants (7 j+)</option><option value="revoked">Retirés</option>
+        </select>
+      </div>
+      <div class="card" id="devicesList"></div>
+    </section>
+
+    <section id="v-invites" hidden>
+      <form id="inviteForm" class="card">
+        <h2>Créer une invitation</h2>
+        <div class="filters">
+          <select id="iShop" aria-label="Boutique"></select>
+          <select id="iRole" aria-label="Type"><option value="owner">Gérant</option><option value="till">Caisse</option></select>
+          <button class="primary" type="submit">Créer le lien</button>
+        </div>
+      </form>
+      <div class="card"><h2>En attente</h2><div id="invitesList"></div></div>
+    </section>
+
+    <section id="v-journal" hidden>
+      <div class="filters">
+        <input id="jSearch" type="search" placeholder="Rechercher une action…" aria-label="Rechercher">
+        <select id="jShop" aria-label="Boutique"></select>
+      </div>
+      <div class="card" id="journalList"></div>
+    </section>
+
+    <section id="v-settings" hidden>
+      <form id="pubForm" class="card">
+        <h2>Adresses publiques</h2>
+        <p class="muted">Utilisées dans tous les liens d'invitation. Avec un tunnel gratuit, elles changent à chaque démarrage : mettez-les à jour ici, sans redémarrer le serveur.</p>
+        <label>Adresse de l'application<input id="pubApp" type="url" placeholder="https://…" inputmode="url"></label>
+        <label style="margin-top:8px">Adresse du serveur de synchro<input id="pubServer" type="url" placeholder="https://…" inputmode="url"></label>
+        <p style="margin-top:12px"><button class="primary" type="submit">Enregistrer</button></p>
+      </form>
+      <div class="card">
+        <h2>Accès</h2>
+        <p class="muted">La clé d'administrateur est la ligne ADMIN_KEY de server/.env. Pour la changer, modifiez cette ligne et redémarrez le serveur.</p>
+        <p><button type="button" id="logoutBtn">Se déconnecter</button></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var key = "";
+  var serverAppUrl = "";
+  var serverPublicUrl = "";
+  var VIEWS = [
+    { id: "overview", label: "Vue d'ensemble", group: "Monitoring" },
+    { id: "server", label: "Serveur", group: "Monitoring" },
+    { id: "shops", label: "Boutiques", group: "Gestion" },
+    { id: "users", label: "Utilisateurs", group: "Gestion" },
+    { id: "devices", label: "Appareils", group: "Gestion" },
+    { id: "invites", label: "Invitations", group: "Gestion" },
+    { id: "journal", label: "Journal", group: "Gestion" },
+    { id: "settings", label: "Réglages", group: "Gestion" }
+  ];
+  var state = { view: "overview", data: null, openId: null, detail: null, tab: "users", users: [], devices: [], invites: [], audit: [], health: null };
+  try { key = sessionStorage.getItem("bv-admin-key") || ""; } catch (e) {}
+
+  // ---- helpers ----
+  function api(body) {
+    body.adminKey = key;
+    return fetch("/admin", { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: "Réponse illisible." }; }); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || "Erreur.");
+        if (typeof data.appUrl === "string") serverAppUrl = data.appUrl;
+        if (typeof data.serverUrl === "string") serverPublicUrl = data.serverUrl;
+        return data;
+      });
+  }
+  function el(tag, props, children) {
+    var node = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) { if (k === "text") node.textContent = props[k]; else if (k === "class") node.className = props[k]; else node[k] = props[k]; });
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
+  }
+  function clear(node) { node.textContent = ""; return node; }
+  function note(text, kind) { var m = $("msg"); m.textContent = text || ""; m.className = "msg " + (kind || "err"); m.hidden = !text; }
+  function ago(iso, never) {
+    if (!iso) return never || "jamais";
+    var min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (min < 2) return "à l'instant";
+    if (min < 60) return "il y a " + min + " min";
+    if (min < 1440) return "il y a " + Math.round(min / 60) + " h";
+    return "il y a " + Math.round(min / 1440) + " j";
+  }
+  function when(iso) { return new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+  function until(iso) { return new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); }
+  function plural(n, one, many) { return n + " " + (n > 1 ? many : one); }
+  function isOnline(iso) { return iso && Date.now() - new Date(iso).getTime() < 10 * 60000; }
+  function isDormant(dev) { return !dev.revoked && Date.now() - new Date(dev.createdAt).getTime() > 7 * 86400000 && (!dev.lastSeen || Date.now() - new Date(dev.lastSeen).getTime() > 7 * 86400000); }
+  function guard(promise, button) {
+    note("");
+    if (button) button.disabled = true;
+    return promise.catch(function (e) { note(e.message); }).then(function () { if (button) button.disabled = false; });
+  }
+  function fillShopSelect(select, all) {
+    var current = select.value;
+    clear(select);
+    if (all) select.appendChild(el("option", { value: "", text: "Toutes les boutiques" }));
+    ((state.data && state.data.shops) || []).forEach(function (s) { select.appendChild(el("option", { value: s.id, text: s.name })); });
+    if (current) select.value = current;
+  }
+
+  // ---- invitation result ----
+  function inviteLink(code) {
+    var app = serverAppUrl.replace(/\/+$/, "");
+    if (!app) { location.hash = "#/settings"; throw new Error("Renseignez d'abord l'adresse publique de l'application (Réglages), puis recommencez."); }
+    return app + "/?serveur=" + encodeURIComponent(serverPublicUrl || location.origin) + "&invite=" + encodeURIComponent(code);
+  }
+  function showInvite(title, invite, who) {
+    var link = inviteLink(invite.code);
+    $("resultTitle").textContent = title;
+    $("resultNote").textContent = "Envoyez ce lien : la personne rejoint la boutique en l'ouvrant. Valable jusqu'à " + until(invite.expiresAt) + ", une seule fois.";
+    $("resultLink").textContent = link;
+    $("wa").href = "https://wa.me/?text=" + encodeURIComponent("Bonjour, voici votre accès " + who + " Boutik-Vinker. Ouvrez ce lien sur votre téléphone : " + link);
+    $("copy").onclick = function () { navigator.clipboard.writeText(link).then(function () { $("copy").textContent = "Lien copié"; }, function () { note("Copie impossible : sélectionnez le lien à la main."); }); };
+    $("copy").textContent = "Copier le lien";
+    $("result").hidden = false;
+    $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  $("closeResult").onclick = function () { $("result").hidden = true; };
+
+  // ---- menu ----
+  function renderMenu() {
+    var menu = clear($("menu"));
+    menu.appendChild(el("div", { class: "brand" }, [document.createTextNode("Boutik-Vinker"), el("small", { text: "Tour de contrôle" })]));
+    var group = "";
+    VIEWS.forEach(function (v) {
+      if (v.group !== group) { group = v.group; menu.appendChild(el("div", { class: "group", text: group })); }
+      var a = el("a", { class: state.view === v.id ? "on" : "", href: "#/" + v.id }, [el("span", { text: v.label })]);
+      var count = v.id === "overview" && state.data ? state.data.totals.alerts : v.id === "invites" && state.data ? state.data.shops.reduce(function (n, s) { return n + s.pendingInvites; }, 0) : 0;
+      if (count) a.appendChild(el("span", { class: "count", text: String(count) }));
+      menu.appendChild(a);
+    });
+    var foot = el("div", { class: "foot" });
+    var out = el("button", { type: "button", class: "small", text: "Déconnexion" });
+    out.onclick = logout;
+    foot.appendChild(out);
+    menu.appendChild(foot);
+    // On a phone the menu scrolls sideways: keep the current entry in view.
+    var on = menu.querySelector("a.on");
+    if (on && window.innerWidth < 820) menu.scrollLeft = Math.max(0, on.offsetLeft - (menu.clientWidth - on.offsetWidth) / 2);
+  }
+  function logout() {
+    try { sessionStorage.removeItem("bv-admin-key"); } catch (e) {}
+    key = ""; state.data = null; clearTimers();
+    $("shell").hidden = true; $("loginWrap").hidden = false;
+  }
+
+  // ---- monitoring: overview ----
+  function statusOf(s) {
+    if (s.suspended) return { cls: "off", dot: "off", text: "Suspendue" };
+    if (s.ownerDevices + s.tillDevices === 0) return { cls: "warn", dot: "warn", text: "Jamais connectée" };
+    if (s.online > 0) return { cls: "ok", dot: "on", text: "En ligne" };
+    if (s.lastActivity && Date.now() - new Date(s.lastActivity).getTime() < 86400000) return { cls: "ok", dot: "on", text: "Active aujourd'hui" };
+    return { cls: "", dot: "", text: "Calme" };
+  }
+  function renderOverview() {
+    var d = state.data; if (!d) return;
+    var t = d.totals, box = clear($("kpis"));
+    [["Boutiques", t.shops, ""], ["En ligne", t.shopsOnline, t.shopsOnline ? "good" : ""], ["Appareils en ligne", t.devicesOnline + " / " + t.devices, ""], ["Ventes (24 h)", t.salesDay, ""], ["Alertes", t.alerts, t.alerts ? "alert" : ""]].forEach(function (k) {
+      box.appendChild(el("div", { class: "kpi " + k[2] }, [el("b", { text: String(k[1]) }), el("span", { text: k[0] })]));
+    });
+    var alerts = clear($("alerts"));
+    $("alertsBox").hidden = !d.alerts.length; $("noAlerts").hidden = d.alerts.length > 0;
+    d.alerts.forEach(function (a) {
+      var item = el("div", { class: "alert-item" }, [el("span", { class: "dot " + (a.level === "warn" ? "warn" : "") }), el("span", {}, [el("b", { text: a.shopName }), el("span", { text: " · " + a.text })])]);
+      item.onclick = function () { state.openId = a.shopId; state.detail = null; state.tab = "users"; location.hash = "#/shops"; };
+      alerts.appendChild(item);
+    });
+    drawChart(d.activity);
+    var mini = clear($("miniShops"));
+    if (!d.shops.length) mini.appendChild(el("p", { class: "empty", text: "Aucune boutique." }));
+    d.shops.forEach(function (s) {
+      var st = statusOf(s), row = el("div", { class: "item", style: "cursor:pointer" }, [
+        el("span", {}, [el("span", { class: "dot " + st.dot }), el("b", { text: s.name })]),
+        el("span", { class: "row" }, [el("span", { class: "muted", text: plural(s.salesDay, "vente", "ventes") + " · 24 h" }), el("span", { class: "badge " + st.cls, text: st.text })])
+      ]);
+      row.onclick = function () { state.openId = s.id; state.detail = null; state.tab = "users"; location.hash = "#/shops"; };
+      mini.appendChild(row);
+    });
+    renderAuditInto(clear($("miniAudit")), d.audit.slice(0, 5));
+  }
+  function drawChart(rows) {
+    var svg = $("chart"), ns = "http://www.w3.org/2000/svg", W = 600, H = 150, pad = 18;
+    clear(svg); svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("preserveAspectRatio", "none");
+    var max = Math.max.apply(null, rows.map(function (r) { return r.ops; }).concat([1]));
+    var slot = (W - 8) / rows.length, bw = Math.max(slot * 0.62, 4);
+    function rect(x, y, w, h, fill, title) { var r = document.createElementNS(ns, "rect"); r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", w); r.setAttribute("height", Math.max(h, 0)); r.setAttribute("rx", 2); r.setAttribute("fill", fill); var t = document.createElementNS(ns, "title"); t.textContent = title; r.appendChild(t); svg.appendChild(r); }
+    rows.forEach(function (r, i) {
+      var x = 4 + i * slot + (slot - bw) / 2, h = (H - pad) * (r.ops / max), hs = (H - pad) * (r.sales / max);
+      var label = r.day.slice(8, 10) + "/" + r.day.slice(5, 7) + " : " + plural(r.sales, "vente", "ventes") + ", " + plural(r.ops - r.sales, "autre opération", "autres opérations");
+      rect(x, H - pad - h, bw, h, "var(--line)", label);
+      if (r.sales) rect(x, H - pad - hs, bw, hs, "var(--brand)", label);
+      if (i === 0 || i === rows.length - 1 || i === Math.floor(rows.length / 2)) { var tx = document.createElementNS(ns, "text"); tx.setAttribute("x", x + bw / 2); tx.setAttribute("y", H - 3); tx.setAttribute("text-anchor", "middle"); tx.setAttribute("font-size", "11"); tx.setAttribute("fill", "var(--muted)"); tx.textContent = r.day.slice(8, 10) + "/" + r.day.slice(5, 7); svg.appendChild(tx); }
+    });
+  }
+  function renderAuditInto(box, list) {
+    if (!list.length) box.appendChild(el("p", { class: "muted", text: "Aucune action pour l'instant." }));
+    list.forEach(function (a) {
+      box.appendChild(el("div", { class: "item" }, [
+        el("span", {}, [el("b", { text: a.action }), el("span", { class: "muted", text: (a.shopName ? " · " + a.shopName : "") + (a.detail ? " · " + a.detail : "") })]),
+        el("span", { class: "muted", text: when(a.at) })
+      ]));
+    });
+  }
+
+  // ---- monitoring: server ----
+  function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + " j " + h + " h" : h ? h + " h " + m + " min" : m + " min"; }
+  function renderServer() {
+    var h = state.health; if (!h) return;
+    var box = clear($("srvKpis")), lat = h.database.latencyMs;
+    [["Base de données", lat + " ms", lat < 100 ? "good" : lat < 500 ? "" : "bad"], ["Démarré depuis", dur(h.server.uptimeSec), ""], ["Mémoire", h.server.memoryMb + " Mo", ""], ["Taille de la base", h.database.sizeMb + " Mo", ""], ["Erreurs serveur", h.traffic.classes.server, h.traffic.classes.server ? "bad" : "good"]].forEach(function (k) {
+      box.appendChild(el("div", { class: "kpi " + k[2] }, [el("b", { text: String(k[1]) }), el("span", { text: k[0] })]));
+    });
+    var tr = clear($("traffic")), t = h.traffic, tbl = el("table");
+    tbl.appendChild(el("tr", {}, [el("th", { text: "Adresse" }), el("th", { text: "Requêtes" })]));
+    Object.keys(t.requests).sort().forEach(function (p) { tbl.appendChild(el("tr", {}, [el("td", { text: p }), el("td", { text: String(t.requests[p]) })])); });
+    tr.appendChild(tbl);
+    tr.appendChild(el("p", { class: "muted", text: "Réussies " + t.classes.ok + " · refusées " + t.classes.client + " (dont " + t.throttled + " bloquées pour trop d'essais) · erreurs serveur " + t.classes.server + ". Compteurs remis à zéro au redémarrage." }));
+    var db = clear($("dbInfo"));
+    db.appendChild(el("p", { class: "muted", text: h.database.version + " · Node " + h.server.node + " · " + h.server.platform }));
+    db.appendChild(el("p", { class: "muted", text: "Connexions : " + h.database.pool.total + " ouvertes, " + h.database.pool.idle + " libres, " + h.database.pool.waiting + " en attente." }));
+    var r = h.database.rows;
+    db.appendChild(el("div", { class: "stats" }, [
+      el("span", { text: "Boutiques " }), el("b", { text: String(r.shops) }), el("span", { text: "Appareils " }), el("b", { text: String(r.devices) }),
+      el("span", { text: "Invitations " }), el("b", { text: String(r.invites) }), el("span", { text: "Opérations " }), el("b", { text: String(r.operations) }), el("span", { text: "Actions admin " }), el("b", { text: String(r.audit) })
+    ]));
+    var er = clear($("srvErrors"));
+    if (!t.errors.length) er.appendChild(el("p", { class: "muted", text: "Aucune erreur depuis le démarrage." }));
+    t.errors.forEach(function (e) { er.appendChild(el("div", { class: "item" }, [el("span", {}, [el("b", { text: e.path }), el("span", { class: "muted", text: " · " + e.message })]), el("span", { class: "muted", text: when(e.at) })])); });
+  }
+
+  // ---- management: shops ----
+  function renderShops() {
+    var d = state.data; if (!d) return;
+    var box = clear($("shops"));
+    if (!d.shops.length) box.appendChild(el("p", { class: "empty", text: "Aucune boutique. Créez la première ci-dessus." }));
+    d.shops.forEach(function (s) {
+      var st = statusOf(s);
+      var manage = el("button", { class: "small " + (state.openId === s.id ? "" : "primary"), type: "button", text: state.openId === s.id ? "Fermer" : "Gérer" });
+      manage.onclick = function () { state.openId === s.id ? closeShop() : openShop(s.id); };
+      var card = el("div", { class: "card", id: "shop-" + s.id }, [
+        el("div", { class: "spread" }, [el("h2", {}, [el("span", { class: "dot " + st.dot }), el("span", { text: s.name })]), el("span", { class: "row" }, [el("span", { class: "badge " + st.cls, text: st.text }), manage])]),
+        el("div", { class: "stats" }, [
+          el("span", { text: "Gérants " }), el("b", { text: String(s.ownerAccounts) }), el("span", { text: "Vendeurs " }), el("b", { text: String(s.sellerAccounts) }),
+          el("span", { text: "Appareils " }), el("b", { text: s.online + "/" + (s.ownerDevices + s.tillDevices) + " en ligne" }),
+          el("span", { text: "Ventes 24 h " }), el("b", { text: String(s.salesDay) }), el("span", { text: "7 j " }), el("b", { text: String(s.salesWeek) }),
+          el("span", { text: "Dernière activité : " + ago(s.lastActivity, "aucune") })
+        ])
+      ]);
+      if (state.openId === s.id) card.appendChild(detailView(s));
+      box.appendChild(card);
+    });
+  }
+  function openShop(id) { state.openId = id; state.detail = null; state.tab = "users"; renderShops(); guard(loadDetail()).then(function () { var c = $("shop-" + id); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); }); }
+  function closeShop() { state.openId = null; state.detail = null; renderShops(); }
+  function loadDetail() { return api({ action: "detail", shopId: state.openId }).then(function (d) { state.detail = d; renderShops(); }); }
+  function detailView(s) {
+    var wrap = el("div"), d = state.detail, tabs = el("div", { class: "tabs" });
+    [["users", "Utilisateurs"], ["devices", "Appareils"], ["invites", "Invitations"], ["log", "Journal"], ["shop", "Boutique"]].forEach(function (t) {
+      var b = el("button", { type: "button", class: state.tab === t[0] ? "on" : "", text: t[1] });
+      b.onclick = function () { state.tab = t[0]; renderShops(); };
+      tabs.appendChild(b);
+    });
+    wrap.appendChild(tabs);
+    if (!d || d.shop.id !== s.id) { wrap.appendChild(el("p", { class: "muted", text: "Chargement…" })); return wrap; }
+    var body = el("div");
+    if (state.tab === "users") d.users.length ? d.users.forEach(function (u) { body.appendChild(userRow(u, s.id, s.name, function () { return load().then(loadDetail); })); }) : body.appendChild(el("p", { class: "empty", text: "Aucun utilisateur pour l'instant." }));
+    if (state.tab === "devices") { if (!d.devices.length) body.appendChild(el("p", { class: "empty", text: "Aucun appareil connecté." })); d.devices.forEach(function (dev) { body.appendChild(deviceRow(dev, s.id, false, function () { return load().then(loadDetail); })); }); }
+    if (state.tab === "invites") invitesTab(body, s, d);
+    if (state.tab === "log") renderAuditInto(body, d.audit);
+    if (state.tab === "shop") shopTab(body, s, d);
+    wrap.appendChild(body);
+    return wrap;
+  }
+  function invitesTab(body, s, d) {
+    var row = el("div", { class: "row" });
+    [["owner", "Inviter un gérant", "gérant"], ["till", "Inviter une caisse", "caisse"]].forEach(function (o, i) {
+      var b = el("button", { type: "button", class: "small " + (i === 0 ? "primary" : ""), text: o[1] });
+      b.onclick = function () { guard(api({ action: "invite", shopId: s.id, role: o[0] }).then(function (r) { showInvite("Invitation " + o[2] + " · " + s.name, r.invite, o[2]); return load().then(loadDetail); }), b); };
+      row.appendChild(b);
+    });
+    body.appendChild(row);
+    body.appendChild(el("h3", { text: "En attente" }));
+    if (!d.invites.length) body.appendChild(el("p", { class: "muted", text: "Aucune invitation en attente." }));
+    d.invites.forEach(function (inv) { body.appendChild(inviteRow(inv, s.id, false, function () { return load().then(loadDetail); })); });
+  }
+  function shopTab(body, s, d) {
+    var suspended = d.shop.suspended;
+    body.appendChild(el("p", { class: "muted", text: suspended ? "Cette boutique est suspendue : ses appareils gardent leurs données mais ne se synchronisent plus." : "Suspendre coupe la synchronisation de tous les appareils sans rien supprimer. Réversible." }));
+    var sus = el("button", { type: "button", class: suspended ? "primary" : "danger", text: suspended ? "Réactiver la boutique" : "Suspendre la boutique" });
+    sus.onclick = function () {
+      if (!suspended && !confirm("Suspendre « " + s.name + " » ? Tous ses appareils cesseront de se synchroniser jusqu'à la réactivation.")) return;
+      guard(api({ action: suspended ? "resume" : "suspend", shopId: s.id }).then(function () { note("Boutique « " + s.name + " » " + (suspended ? "réactivée" : "suspendue") + ".", "ok"); return load().then(loadDetail); }), sus);
+    };
+    body.appendChild(el("p", {}, [sus]));
+    body.appendChild(el("h3", { text: "Zone dangereuse" }));
+    var del = el("button", { type: "button", class: "danger", text: "Supprimer définitivement" });
+    del.onclick = function () {
+      var typed = prompt("SUPPRESSION DÉFINITIVE de « " + s.name + " » : ventes, produits, clients et appareils (" + plural(s.operations, "opération", "opérations") + ").\n\nCela ne peut pas être annulé. Pour confirmer, tapez le nom exact de la boutique :");
+      if (typed === null) return;
+      guard(api({ action: "delete", shopId: s.id, confirmName: typed }).then(function (r) { state.openId = null; state.detail = null; note("Boutique « " + r.deleted.name + " » supprimée.", "ok"); return load(); }), del);
+    };
+    body.appendChild(el("p", {}, [del]));
+  }
+
+  // ---- shared rows (used in shop detail and in the cross-shop views) ----
+  function userRow(u, shopId, shopName, after) {
+    var role = el("select", { class: "inline", ariaLabel: "Rôle de " + u.name });
+    [["seller", "Vendeur"], ["owner", "Gérant"]].forEach(function (o) { var opt = el("option", { value: o[0], text: o[1] }); if (u.role === o[0]) opt.selected = true; role.appendChild(opt); });
+    role.onchange = function () {
+      var label = role.value === "owner" ? "gérant (accès complet)" : "vendeur (caisse)";
+      if (!confirm("Passer « " + u.name + " » en " + label + " ?")) { role.value = u.role; return; }
+      guard(api({ action: "setSeller", shopId: shopId, sellerId: u.id, role: role.value }).then(function () { note("Droits de « " + u.name + " » modifiés.", "ok"); return after(); }).catch(function (e) { role.value = u.role; throw e; }));
+    };
+    var toggle = el("button", { type: "button", class: "small " + (u.active ? "danger" : ""), text: u.active ? "Désactiver" : "Réactiver" });
+    toggle.onclick = function () {
+      if (u.active && !confirm("Désactiver « " + u.name + " » ? Cette personne ne pourra plus se connecter à la caisse.")) return;
+      guard(api({ action: "setSeller", shopId: shopId, sellerId: u.id, active: !u.active }).then(function () { note("« " + u.name + " » " + (u.active ? "désactivé" : "réactivé") + ".", "ok"); return after(); }), toggle);
+    };
+    return el("div", { class: "item" }, [
+      el("span", {}, [el("b", { text: u.name }), shopName ? el("span", { class: "muted", text: " · " + shopName }) : null, el("br"), el("span", { class: "badge " + (u.active ? "ok" : "off"), text: u.active ? "Actif" : "Inactif" })]),
+      el("span", { class: "row" }, [role, toggle])
+    ]);
+  }
+  function deviceRow(dev, shopId, shopName, after) {
+    var status = dev.revoked ? "retiré" : isOnline(dev.lastSeen) ? "en ligne" : "vu " + ago(dev.lastSeen, "jamais");
+    var dormant = isDormant(dev);
+    var row = el("div", { class: "item" }, [el("span", {}, [
+      el("span", { class: "dot " + (dev.revoked ? "off" : isOnline(dev.lastSeen) ? "on" : dormant ? "warn" : "") }), el("b", { text: dev.name }), shopName ? el("span", { class: "muted", text: " · " + shopName }) : null, el("br"),
+      el("span", { class: "muted", text: (dev.role === "owner" ? "gérant" : "caisse") + " · " + status + (dormant ? " · dormant" : "") + " · ajouté " + when(dev.createdAt) })
+    ])]);
+    if (!dev.revoked) {
+      var b = el("button", { class: "danger small", type: "button", text: "Retirer" });
+      b.onclick = function () {
+        if (!confirm("Retirer « " + dev.name + " » ? Cet appareil ne pourra plus se synchroniser.")) return;
+        guard(api({ action: "revoke", shopId: shopId, id: dev.id }).then(function () { note("Appareil retiré.", "ok"); return after(); }), b);
+      };
+      row.appendChild(b);
+    }
+    return row;
+  }
+  function inviteRow(inv, shopId, shopName, after) {
+    var cancel = el("button", { type: "button", class: "danger small", text: "Annuler" });
+    cancel.onclick = function () { guard(api({ action: "cancelInvite", shopId: shopId, id: inv.id }).then(after), cancel); };
+    return el("div", { class: "item" }, [el("span", {}, [el("b", { text: inv.role === "owner" ? "Gérant" : "Caisse" }), shopName ? el("span", { class: "muted", text: " · " + shopName }) : null, el("span", { class: "muted", text: " · expire à " + until(inv.expiresAt) })]), cancel]);
+  }
+
+  // ---- management: cross-shop views ----
+  function renderUsers() {
+    fillShopSelect($("uShop"), true);
+    var q = $("uSearch").value.trim().toLowerCase(), shop = $("uShop").value, role = $("uRole").value, st = $("uState").value;
+    var rows = state.users.filter(function (u) { return (!q || u.name.toLowerCase().indexOf(q) >= 0) && (!shop || u.shopId === shop) && (!role || u.role === role) && (!st || String(Number(u.active)) === st); });
+    var box = clear($("usersList"));
+    box.appendChild(el("p", { class: "muted", text: plural(rows.length, "utilisateur", "utilisateurs") }));
+    if (!rows.length) box.appendChild(el("p", { class: "empty", text: "Aucun utilisateur ne correspond." }));
+    rows.forEach(function (u) { box.appendChild(userRow(u, u.shopId, u.shopName, loadUsers)); });
+  }
+  function loadUsers() { return api({ action: "users" }).then(function (d) { state.users = d.users; renderUsers(); }); }
+  function renderDevices() {
+    fillShopSelect($("dShop"), true);
+    var q = $("dSearch").value.trim().toLowerCase(), shop = $("dShop").value, st = $("dState").value;
+    var rows = state.devices.filter(function (d) {
+      if (q && d.name.toLowerCase().indexOf(q) < 0) return false;
+      if (shop && d.shopId !== shop) return false;
+      if (st === "online") return !d.revoked && isOnline(d.lastSeen);
+      if (st === "idle") return !d.revoked && !isOnline(d.lastSeen);
+      if (st === "dormant") return isDormant(d);
+      if (st === "revoked") return d.revoked;
+      return true;
+    });
+    var box = clear($("devicesList"));
+    box.appendChild(el("p", { class: "muted", text: plural(rows.length, "appareil", "appareils") }));
+    if (!rows.length) box.appendChild(el("p", { class: "empty", text: "Aucun appareil ne correspond." }));
+    rows.forEach(function (d) { box.appendChild(deviceRow(d, d.shopId, d.shopName, loadDevices)); });
+  }
+  function loadDevices() { return api({ action: "devicesAll" }).then(function (d) { state.devices = d.devices; renderDevices(); }); }
+  function renderInvites() {
+    fillShopSelect($("iShop"), false);
+    var box = clear($("invitesList"));
+    if (!state.invites.length) box.appendChild(el("p", { class: "muted", text: "Aucune invitation en attente." }));
+    state.invites.forEach(function (inv) { box.appendChild(inviteRow(inv, inv.shopId, inv.shopName, function () { return load().then(loadInvites); })); });
+  }
+  function loadInvites() { return api({ action: "invitesAll" }).then(function (d) { state.invites = d.invites; renderInvites(); }); }
+  function renderJournal() {
+    fillShopSelect($("jShop"), true);
+    var q = $("jSearch").value.trim().toLowerCase(), shop = $("jShop").value;
+    var rows = state.audit.filter(function (a) { return (!shop || a.shopId === shop) && (!q || (a.action + " " + (a.shopName || "") + " " + a.detail).toLowerCase().indexOf(q) >= 0); });
+    var box = clear($("journalList"));
+    box.appendChild(el("p", { class: "muted", text: plural(rows.length, "action", "actions") }));
+    renderAuditInto(box, rows);
+  }
+  function loadJournal() { return api({ action: "audit" }).then(function (d) { state.audit = d.audit; renderJournal(); }); }
+  function loadSettings() {
+    return api({ action: "getPublic" }).then(function (d) { $("pubApp").value = d.public.appUrl || ""; $("pubServer").value = d.public.serverUrl || ""; });
+  }
+
+  // ---- loading, routing, refresh ----
+  var timer = null;
+  function clearTimers() { if (timer) { clearInterval(timer); timer = null; } }
+  function load() {
+    return api({ action: "overview" }).then(function (d) {
+      state.data = d; renderMenu();
+      if (state.view === "overview") renderOverview();
+      if (state.view === "shops") renderShops();
+      $("updated").textContent = "Mis à jour " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    });
+  }
+  function loadView() {
+    var v = state.view;
+    if (v === "overview") return load();
+    if (v === "shops") return load().then(function () { if (state.openId) return loadDetail(); });
+    if (v === "server") return api({ action: "health" }).then(function (d) { state.health = d; renderServer(); });
+    return load().then(function () {
+      if (v === "users") return loadUsers();
+      if (v === "devices") return loadDevices();
+      if (v === "invites") return loadInvites();
+      if (v === "journal") return loadJournal();
+      if (v === "settings") return loadSettings();
+    });
+  }
+  function route() {
+    var id = (location.hash.replace(/^#\/?/, "") || "overview");
+    if (!VIEWS.some(function (v) { return v.id === id; })) id = "overview";
+    state.view = id;
+    VIEWS.forEach(function (v) { $("v-" + v.id).hidden = v.id !== id; });
+    $("title").textContent = VIEWS.filter(function (v) { return v.id === id; })[0].label;
+    renderMenu();
+    if (state.data) { if (id === "overview") renderOverview(); if (id === "shops") renderShops(); }
+    clearTimers();
+    guard(loadView());
+    // Live: server health every 10 s, the rest every 30 s; never while someone is typing or choosing.
+    timer = setInterval(function () {
+      var a = document.activeElement;
+      if (!key || document.hidden || (a && (a.tagName === "INPUT" || a.tagName === "SELECT"))) return;
+      loadView().catch(function () {});
+    }, id === "server" ? 10000 : 30000);
+  }
+  window.addEventListener("hashchange", function () { if (key && !$("shell").hidden) route(); });
+
+  function enter() {
+    $("loginWrap").hidden = true; $("shell").hidden = false;
+    route();
+  }
+
+  // ---- events ----
+  $("login").addEventListener("submit", function (event) {
+    event.preventDefault();
+    key = $("key").value;
+    $("loginErr").hidden = true;
+    api({ action: "overview" }).then(function () {
+      try { sessionStorage.setItem("bv-admin-key", key); } catch (e) {}
+      $("key").value = "";
+      enter();
+    }).catch(function (e) { key = ""; $("loginErr").textContent = e.message; $("loginErr").hidden = false; });
+  });
+  $("create").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var name = $("shopName").value.trim();
+    guard(api({ action: "create", name: name }).then(function (d) {
+      $("shopName").value = "";
+      return load().then(function () { showInvite("« " + d.shop.name + " » est créée", d.invite, "gérant"); });
+    }), event.submitter);
+  });
+  $("inviteForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var shopId = $("iShop").value, role = $("iRole").value, shop = state.data.shops.filter(function (s) { return s.id === shopId; })[0];
+    if (!shop) return;
+    guard(api({ action: "invite", shopId: shopId, role: role }).then(function (r) { showInvite("Invitation " + (role === "owner" ? "gérant" : "caisse") + " · " + shop.name, r.invite, role === "owner" ? "gérant" : "caisse"); return load().then(loadInvites); }), event.submitter);
+  });
+  $("pubForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    guard(api({ action: "setPublic", appUrl: $("pubApp").value, serverUrl: $("pubServer").value }).then(function (d) {
+      serverAppUrl = d.public.appUrl; serverPublicUrl = d.public.serverUrl;
+      $("pubApp").value = d.public.appUrl || ""; $("pubServer").value = d.public.serverUrl || "";
+      note("Adresses publiques enregistrées. Les prochains liens les utiliseront.", "ok");
+    }), event.submitter);
+  });
+  ["uSearch", "uShop", "uRole", "uState"].forEach(function (id) { $(id).addEventListener("input", renderUsers); });
+  ["dSearch", "dShop", "dState"].forEach(function (id) { $(id).addEventListener("input", renderDevices); });
+  ["jSearch", "jShop"].forEach(function (id) { $(id).addEventListener("input", renderJournal); });
+  $("refresh").onclick = function () { guard(loadView(), $("refresh")); };
+  $("logoutBtn").onclick = logout;
+
+  if (key) api({ action: "overview" }).then(enter).catch(function () { key = ""; });
+})();
+</script>
+</body>
+</html>

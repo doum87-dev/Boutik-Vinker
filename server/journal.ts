@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { DEFAULT_SHOP } from "./shops.ts";
 
 /**
  * Same contract as src/sync/backend.ts: push is idempotent on operation id,
@@ -38,6 +39,8 @@ CREATE TABLE IF NOT EXISTS operations (
   received_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS operations_type_idx ON operations (type);
+ALTER TABLE operations ADD COLUMN IF NOT EXISTS shop_id text NOT NULL DEFAULT 'default';
+CREATE INDEX IF NOT EXISTS operations_shop_idx ON operations (shop_id, seq);
 `;
 
 export async function ensureSchema(pool: pg.Pool): Promise<void> {
@@ -55,18 +58,16 @@ function compareOps(a: IncomingOperation, b: IncomingOperation): number {
 type SellerRoles = Map<string, string>;
 
 /**
- * One owner per shop: the sync link lets a device join, not create a rival owner.
- * Refuses a second owner, a promotion to owner, and demoting the owner.
+ * A shop may have several owners (only an owner device can push seller changes),
+ * but it never loses its last one: demoting the only owner is refused.
  */
 export function acceptsOperation(roles: SellerRoles, op: IncomingOperation): boolean {
   if (op.type !== "seller.upsert") return true;
   const seller = op.payload as { id?: unknown; role?: unknown } | null;
   if (!seller || typeof seller.id !== "string") return false;
   const role = seller.role === "owner" ? "owner" : "seller";
-  const hasOwner = [...roles.values()].includes("owner");
-  const current = roles.get(seller.id);
-  if (role === "owner") return !hasOwner || current === "owner";
-  return current !== "owner";
+  if (role === "owner" || roles.get(seller.id) !== "owner") return true;
+  return [...roles.entries()].some(([id, other]) => id !== seller.id && other === "owner");
 }
 
 /** `seqs` lets the Sheets import keep the original numbering so device cursors stay valid. */
@@ -76,6 +77,7 @@ export async function pushOperations(
   seqs?: Map<string, number>,
   /** Per-device rule: operations it returns false for are rejected. */
   policy?: (op: IncomingOperation) => boolean,
+  shopId: string = DEFAULT_SHOP,
 ): Promise<Array<{ id: string; status: "applied" | "duplicate" | "rejected"; seq: number }>> {
   for (const op of incoming) {
     if (!op || !op.id || !op.type || !op.createdAt) throw new Error("Opération incomplète.");
@@ -90,7 +92,8 @@ export async function pushOperations(
     const roles: SellerRoles = new Map();
     if (!seqs) {
       const known = await client.query<{ id: string | null; role: string | null }>(
-        "SELECT payload->>'id' AS id, payload->>'role' AS role FROM operations WHERE type = 'seller.upsert' ORDER BY seq",
+        "SELECT payload->>'id' AS id, payload->>'role' AS role FROM operations WHERE type = 'seller.upsert' AND shop_id = $1 ORDER BY seq",
+        [shopId],
       );
       for (const row of known.rows) if (row.id) roles.set(row.id, row.role === "owner" ? "owner" : "seller");
     }
@@ -111,8 +114,8 @@ export async function pushOperations(
       const seq = seqs?.get(op.id) ?? maxSeq + 1;
       if (seq > maxSeq) maxSeq = seq;
       await client.query(
-        "INSERT INTO operations (seq, id, type, payload, created_at, device_id) VALUES ($1, $2, $3, $4, $5, $6)",
-        [seq, String(op.id), String(op.type), JSON.stringify(op.payload ?? null), String(op.createdAt), String(op.deviceId ?? "")],
+        "INSERT INTO operations (seq, id, type, payload, created_at, device_id, shop_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        [seq, String(op.id), String(op.type), JSON.stringify(op.payload ?? null), String(op.createdAt), String(op.deviceId ?? ""), shopId],
       );
       results.push({ id: op.id, status: "applied", seq });
     }
@@ -126,16 +129,16 @@ export async function pushOperations(
   }
 }
 
-export async function pullOperations(pool: pg.Pool, sinceSeq: number): Promise<{ operations: StoredOperation[]; lastSeq: number }> {
+export async function pullOperations(pool: pg.Pool, sinceSeq: number, shopId: string = DEFAULT_SHOP): Promise<{ operations: StoredOperation[]; lastSeq: number }> {
   const client = await pool.connect();
   try {
     // One snapshot for both queries, so lastSeq matches the rows returned.
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const rows = await client.query<{ id: string; seq: string; type: string; payload: unknown; created_at: string; device_id: string }>(
-      "SELECT id, seq, type, payload, created_at, device_id FROM operations WHERE seq > $1 ORDER BY seq",
-      [sinceSeq],
+      "SELECT id, seq, type, payload, created_at, device_id FROM operations WHERE shop_id = $2 AND seq > $1 ORDER BY seq",
+      [sinceSeq, shopId],
     );
-    const last = await client.query<{ max: string | null }>("SELECT max(seq) AS max FROM operations");
+    const last = await client.query<{ max: string | null }>("SELECT max(seq) AS max FROM operations WHERE shop_id = $1", [shopId]);
     await client.query("COMMIT");
     return {
       operations: rows.rows.map((row) => ({

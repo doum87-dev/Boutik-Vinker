@@ -57,6 +57,24 @@ describe.skipIf(!url)("journal Postgres", () => {
     expect((await pullOperations(pool, 7)).operations.map((item) => item.id)).toEqual(["y", "z"]);
   });
 
+  test("une boutique ne voit que ses propres opérations", async () => {
+    await pushOperations(pool, [op("a1", "2026-10-25T08:00:00Z")], undefined, undefined, "boutique-a");
+    await pushOperations(pool, [op("b1", "2026-10-25T08:01:00Z")], undefined, undefined, "boutique-b");
+    const seenByA = await pullOperations(pool, 0, "boutique-a");
+    const seenByB = await pullOperations(pool, 0, "boutique-b");
+    expect(seenByA.operations.map((item) => item.id)).toEqual(["a1"]);
+    expect(seenByB.operations.map((item) => item.id)).toEqual(["b1"]);
+    expect((await pullOperations(pool, 0, "boutique-c")).operations).toEqual([]);
+  });
+
+  test("les gérants sont comptés boutique par boutique", async () => {
+    const owner = (id: string, shop: string) =>
+      pushOperations(pool, [{ id: `o-${id}-${shop}`, type: "seller.upsert", payload: { id, role: "owner" }, createdAt: "2026-10-25T08:00:00Z" }], undefined, undefined, shop);
+    expect((await owner("g1", "boutique-a"))[0].status).toBe("applied");
+    expect((await owner("g2", "boutique-a"))[0].status).toBe("applied");
+    expect((await owner("g3", "boutique-b"))[0].status).toBe("applied");
+  });
+
   test("une opération incomplète est refusée", async () => {
     await expect(pushOperations(pool, [{ id: "", type: "sale.create", payload: null, createdAt: "x" }])).rejects.toThrow("Opération incomplète.");
   });

@@ -13,7 +13,9 @@
     "server": "node server/index.ts",
     "server:import-sheets": "node server/import-sheets.ts",
     "server:hash-pins": "node server/hash-pins.ts",
-    "server:invite": "node server/invite.ts"
+    "server:public": "node server/public.ts",
+    "server:invite": "node server/invite.ts",
+    "server:shop": "node server/shop.ts"
   },
   "engines": {
     "node": ">=20"

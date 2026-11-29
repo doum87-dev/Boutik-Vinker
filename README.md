@@ -125,6 +125,28 @@ L'application est servie en HTTPS. Un navigateur refuse donc d'appeler une adres
 
 Le PC doit rester allumé, connecté, avec le serveur lancé. S'il est éteint, les caisses continuent d'encaisser et gardent les ventes en attente jusqu'à son retour.
 
+### Adresses des liens d'invitation
+
+Les liens d'invitation doivent contenir des adresses que les téléphones peuvent ouvrir. Dites au serveur lesquelles (sans redémarrage) :
+
+```powershell
+npm run server:public -- https://ADRESSE_APP https://ADRESSE_SERVEUR
+```
+
+Le serveur les transmet à l'app, qui les utilise pour tous les liens (page Vendeurs, Appareils, console d'administration). Avec un tunnel gratuit, refaites cette commande à chaque nouveau démarrage du tunnel. Sans elle, les liens prennent l'adresse de la page ouverte et un avertissement s'affiche s'ils pointent vers `localhost`. Les adresses sont aussi lisibles dans `APP_URL` et `PUBLIC_SERVER_URL` de `server/.env`.
+
+### Plusieurs boutiques
+
+Un même serveur peut héberger plusieurs boutiques **isolées** : chacune a ses appareils, ses invitations et son journal, et ne voit jamais les données des autres. Les données existantes forment la « Boutique principale ».
+
+- **Tour de contrôle** : ouvrir `http://localhost:8787/admin` (ou l'adresse publique du serveur suivie de `/admin`) et saisir la clé `ADMIN_KEY` de `server/.env`. Un menu sépare deux parties.
+  - **Monitoring** : *Vue d'ensemble* (compteurs, alertes, activité des 14 derniers jours, état des boutiques) et *Serveur* (latence et taille de la base, mémoire, trafic par adresse, erreurs récentes).
+  - **Gestion** : *Boutiques* (créer, gérer, suspendre, supprimer), *Utilisateurs* (droits de tous les utilisateurs, avec filtres), *Appareils* (en ligne, dormants, retirés), *Invitations* (créer, annuler), *Journal* (toutes les actions d'administration) et *Réglages* (adresses publiques des liens).
+  - La console ne montre jamais de montants de vente, de produits, de clients ni de codes PIN. Sans `ADMIN_KEY`, elle est fermée.
+- En ligne de commande (équivalent) : `npm run server:shop -- "Nom de la boutique"`. La commande affiche un code d'invitation gérant, à utiliser dans le lien `https://ADRESSE_APP/?serveur=https://ADRESSE_PUBLIQUE&invite=CODE`. Le premier gérant crée ensuite son compte sur l'écran qui s'ouvre.
+- Lister les boutiques : `npm run server:shop`.
+- Inviter un gérant ou une caisse dans une boutique précise depuis la console : `npm run server:invite -- owner IDENTIFIANT_BOUTIQUE`.
+
 ### Appareils et invitations
 
 Aucun secret durable ne se trouve dans un lien. Le gérant crée une invitation : un code à usage unique, valable 10 minutes. Le nouvel appareil l'échange contre sa propre clé, que le serveur ne conserve que sous forme de hachage. Un lien d'invitation ressemble à `https://ADRESSE_APP/?serveur=https://ADRESSE_PUBLIQUE&invite=CODE` ; l'application retire ces paramètres de la barre d'adresse après lecture.
@@ -132,7 +154,7 @@ Aucun secret durable ne se trouve dans un lien. Le gérant crée une invitation 
 - **Appareil gérant** : peut tout modifier (produits, stock, vendeurs, réglages) et inviter ou retirer des appareils.
 - **Caisse** : encaisse (ventes, remboursements, clients). Le serveur refuse les modifications de la boutique envoyées par une caisse.
 - **Retrait** : Réglages → Appareils connectés → Retirer. L'appareil perd l'accès à la prochaine synchronisation ; ses données locales restent sur lui.
-- Un seul gérant par boutique : le serveur refuse un second gérant ou une rétrogradation.
+- **Plusieurs gérants** possibles par boutique (page Vendeurs → rôle « Gérant »). Le serveur refuse seulement de rétrograder le dernier gérant.
 - Essais limités par adresse (inscription et synchronisation) pour freiner la devinette de codes.
 
 ### Reprendre les données de Google Sheets

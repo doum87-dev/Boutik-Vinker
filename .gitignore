@@ -13,3 +13,5 @@ blob-report
 .idea
 .vscode
 !.env.example
+
+server/public.json
