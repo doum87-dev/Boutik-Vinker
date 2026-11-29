@@ -13,6 +13,8 @@ import App from "./App";
 import "./styles.css";
 
 captureServerFromLocation();
+// Empêche le navigateur d'effacer les ventes locales quand l'espace manque.
+void navigator.storage?.persist?.().catch(() => false);
 if (import.meta.env.PROD) {
   registerSW({ immediate: true });
 }

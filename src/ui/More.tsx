@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { OfflineStatus } from "./OfflineStatus";
 import { useSession } from "./session";
 
 export function MorePage() {
@@ -10,6 +11,8 @@ export function MorePage() {
     owner ? { to: "/vendeurs", title: "Vendeurs" } : null,
     owner ? { to: "/reglages", title: "Réglages" } : null,
     owner ? { to: "/stock", title: "Stock" } : null,
+    owner ? { to: "/rapports", title: "Rapports" } : null,
+    owner ? { to: "/pointage", title: "Pointage de fin de journée" } : null,
   ].filter((item): item is { to: string; title: string } => Boolean(item));
 
   return (
@@ -27,6 +30,10 @@ export function MorePage() {
           </Link>
         ))}
       </div>
+      <section className="card" style={{ marginTop: 12 }} aria-label="Mode hors ligne">
+        <h3>Mode hors ligne</h3>
+        <OfflineStatus />
+      </section>
       <button type="button" className="primary" style={{ marginTop: 16 }} onClick={lock}>Verrouiller la caisse</button>
     </div>
   );

@@ -4,12 +4,15 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db/db";
 import { CreditPage } from "./ui/Credit";
 import { DashboardPage } from "./ui/Dashboard";
+import { DayClosePage } from "./ui/DayClose";
+import { ImportProductsPage } from "./ui/ImportProducts";
 import { Layout } from "./ui/Layout";
 import { MorePage } from "./ui/More";
 import { Onboarding } from "./ui/Onboarding";
 import { PinLock } from "./ui/PinLock";
 import { ProductFormPage, ProductsPage } from "./ui/Products";
 import { SalePage } from "./ui/Sale";
+import { ReportsPage } from "./ui/Reports";
 import { SellersPage } from "./ui/Sellers";
 import { SettingsPage } from "./ui/Settings";
 import { StockPage } from "./ui/Stock";
@@ -57,9 +60,12 @@ export default function App() {
               <Route path="vente" element={<SalePage />} />
               <Route path="produits" element={<ProductsPage />} />
               <Route path="produits/nouveau" element={<ProductFormPage />} />
+              <Route path="produits/import" element={<ImportProductsPage />} />
               <Route path="produits/:id" element={<ProductFormPage />} />
               <Route path="stock" element={<StockPage />} />
               <Route path="credit" element={<CreditPage />} />
+              <Route path="rapports" element={<ReportsPage />} />
+              <Route path="pointage" element={<DayClosePage />} />
               <Route path="vendeurs" element={<SellersPage />} />
               <Route path="reglages" element={<SettingsPage />} />
               <Route path="plus" element={<MorePage />} />

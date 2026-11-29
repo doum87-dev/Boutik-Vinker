@@ -1,5 +1,6 @@
 import { formatFcfa } from "../domain/money";
-import { formatQty } from "../domain/units";
+import { formatDateTimeFr } from "../domain/dates";
+import { formatQtyUnit } from "../domain/units";
 import { paymentLabel, type PaymentMethod, type Settings } from "../domain/types";
 import { Mark } from "./icons";
 
@@ -8,11 +9,11 @@ export interface ReceiptData {
   createdAt: string;
   sellerName: string;
   paymentMethod: PaymentMethod;
+  paymentRef?: string;
   customerName: string | null;
   lines: Array<{ productName: string; unitName: string; quantity: number; unitPrice: number }>;
 }
 
-const ticketDate = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Abidjan", dateStyle: "short", timeStyle: "short" });
 
 /** Narrow 80 mm customer receipt, printed or saved as PDF from the browser. */
 export function Receipt({ sale, settings, onClose }: { sale: ReceiptData; settings: Settings | null; onClose: () => void }) {
@@ -25,14 +26,14 @@ export function Receipt({ sale, settings, onClose }: { sale: ReceiptData; settin
           <div className="receipt-head">
             <Mark logo={settings?.logo} />
             <strong>{settings?.storeName ?? "Boutik-Vinker"}</strong>
-            <span>{ticketDate.format(new Date(sale.createdAt))}</span>
+            <span>{formatDateTimeFr(sale.createdAt)}</span>
             <span>Ticket {sale.id.slice(0, 8).toUpperCase()} · {sale.sellerName}</span>
           </div>
           <div className="receipt-lines">
             {lines.map((line, index) => (
               <div key={index} className="receipt-line">
                 <span>{line.productName}</span>
-                <small>{formatQty(line.quantity)} {line.unitName} × {formatFcfa(line.unitPrice)}</small>
+                <small>{formatQtyUnit(line.quantity, line.unitName)} × {formatFcfa(line.unitPrice)}</small>
                 <b>{formatFcfa(line.total)}</b>
               </div>
             ))}
@@ -44,6 +45,7 @@ export function Receipt({ sale, settings, onClose }: { sale: ReceiptData; settin
           <p className="receipt-foot">
             {paymentLabel(sale.paymentMethod)}
             {sale.customerName && <> · {sale.customerName}</>}
+            {sale.paymentRef && <> · Réf. {sale.paymentRef}</>}
             <br />Merci de votre visite !
           </p>
         </div>

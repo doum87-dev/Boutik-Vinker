@@ -4,7 +4,7 @@ import { createId } from "../domain/id";
 import type { Seller, Settings } from "../domain/types";
 import { validatePin } from "../domain/validate";
 import { importOperations, saveSeller, saveSettings } from "../db/repository";
-import { deviceLabel, disconnect, getDeviceKey, getPendingInvite, getServerUrl, normalizeServerUrl, setDeviceKey, setDeviceRole, setPendingInvite, setServerUrl } from "../sync/config";
+import { deviceLabel, disconnect, getDeviceKey, getPendingInvite, getServerUrl, normalizeServerUrl, parseInviteLink, setDeviceKey, setDeviceRole, setPendingInvite, setServerUrl } from "../sync/config";
 import { createHttpBackend, enroll } from "../sync/http";
 import { syncWithBackend } from "../sync/engine";
 import { Mark } from "./icons";
@@ -26,18 +26,19 @@ async function joinShop(serverUrl: string, code: string): Promise<void> {
 }
 
 export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void }) {
-  const [storeName, setStoreName] = useState("Supérette");
+  const [storeName, setStoreName] = useState("");
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [server, setServer] = useState(getServerUrl());
-  const [code, setCode] = useState("");
+  const [link, setLink] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Opened from an invitation link: this device joins the existing shop, it cannot create one.
   const [joinOnly] = useState(() => Boolean(getServerUrl()));
   const [joinOpen, setJoinOpen] = useState(joinOnly);
   const started = useRef(false);
+  const mismatch = confirm.length === 4 && pin !== confirm;
+  const canCreate = Boolean(storeName.trim() && name.trim() && /^\d{4}$/.test(pin) && pin === confirm) && !busy;
 
   async function runJoin(serverUrl: string, joinCode: string) {
     setBusy(true);
@@ -57,13 +58,22 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
     started.current = true;
     const invite = getPendingInvite();
     if (invite || getDeviceKey()) void runJoin(getServerUrl(), invite);
+    else setError("Ce lien d'invitation a expiré ou a déjà été utilisé. Demandez un nouveau lien au gérant, puis collez-le ci-dessous.");
   }, [joinOnly]);
 
   async function createStore(event: React.FormEvent) {
     event.preventDefault();
     const pinError = validatePin(pin);
-    if (!storeName.trim() || !name.trim()) {
-      setError("Indiquez le nom de la supérette et le vôtre.");
+    if (!storeName.trim()) {
+      setError("Indiquez le nom de la boutique.");
+      return;
+    }
+    if (!name.trim()) {
+      setError("Indiquez votre nom.");
+      return;
+    }
+    if (!pinError && (new Set(pin).size === 1 || pin === "1234" || pin === "0123")) {
+      setError("Ce code est trop simple. Choisissez-en un autre.");
       return;
     }
     if (pinError) {
@@ -93,6 +103,7 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
         active: true,
         updatedAt: now,
       };
+      void navigator.storage?.persist?.().catch(() => false);
       await saveSettings(settings);
       await saveSeller(seller);
       onEnter(seller.id);
@@ -116,7 +127,14 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
 
   function join(event: React.FormEvent) {
     event.preventDefault();
-    void runJoin(server, code);
+    const parsed = parseInviteLink(link);
+    if (!parsed.server || !parsed.code) {
+      setError("Ce lien n'est pas valide. Collez le lien complet reçu du gérant.");
+      return;
+    }
+    if (parsed.server !== getServerUrl()) disconnect();
+    setServerUrl(parsed.server);
+    void runJoin(parsed.server, parsed.code);
   }
 
   function otherServer() {
@@ -127,17 +145,11 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
 
   const joinForm = (
     <form onSubmit={join} style={{ marginTop: 8 }}>
-      {!joinOnly && (
-        <label className="field">
-          <span>Adresse du serveur</span>
-          <input value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://…" inputMode="url" />
-        </label>
-      )}
       <label className="field">
-        <span>Code d'invitation</span>
-        <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="XXXX-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" />
+        <span>Lien d'invitation</span>
+        <input value={link} onChange={(event) => setLink(event.target.value)} placeholder="Collez le lien reçu du gérant" inputMode="url" autoCapitalize="none" autoComplete="off" />
       </label>
-      <button className="primary" type="submit" disabled={busy}>Rejoindre</button>
+      <button className="primary" type="submit" disabled={busy || !link.trim()}>Rejoindre</button>
     </form>
   );
 
@@ -149,23 +161,24 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
         {!joinOnly && (
           <form onSubmit={(event) => void createStore(event)} style={{ marginTop: 18 }}>
             <label className="field">
-              <span>Nom de la supérette</span>
-              <input value={storeName} onChange={(event) => setStoreName(event.target.value)} required />
+              <span>Nom de la boutique</span>
+              <input value={storeName} onChange={(event) => setStoreName(event.target.value)} placeholder="Ex. Supérette Akwaba" autoComplete="organization" autoFocus required />
             </label>
             <label className="field">
               <span>Votre nom</span>
-              <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required />
+              <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Gérant" enterKeyHint="next" required />
             </label>
             <label className="field">
               <span>Code PIN</span>
-              <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" placeholder="4 chiffres" required />
+              <input type="password" maxLength={4} enterKeyHint="next" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" placeholder="4 chiffres" required />
             </label>
             <label className="field">
               <span>Confirmer le code</span>
-              <input value={confirm} onChange={(event) => setConfirm(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" required />
+              <input type="password" maxLength={4} enterKeyHint="done" aria-invalid={mismatch} value={confirm} onChange={(event) => setConfirm(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" required />
+              {mismatch && <small style={{ color: "var(--danger)" }}>Les codes ne correspondent pas.</small>}
             </label>
             {error && <p className="alert" role="alert">{error}</p>}
-            <button className="primary green" type="submit" disabled={busy}>Créer la boutique</button>
+            <button className="primary" type="submit" disabled={!canCreate} style={{ width: "100%" }}>{busy ? "Création…" : "Créer la boutique"}</button>
           </form>
         )}
         {!joinOnly && (
@@ -180,10 +193,10 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
             {error && <p className="alert" role="alert">{error}</p>}
           </>
         )}
-        {joinOpen && joinForm}
+        {joinOpen && (!joinOnly || error) && joinForm}
         {joinOnly && !busy && (
           <div className="actions" style={{ marginTop: 10 }}>
-            <button type="button" className="text-btn" onClick={otherServer}>Changer de serveur</button>
+            <button type="button" className="text-btn" onClick={otherServer}>Créer une nouvelle boutique ou changer de serveur</button>
           </div>
         )}
         {!joinOnly && <p className="lede" style={{ marginTop: 16 }}>L'exemple ouvre la Supérette Akwaba. Gérante Awa Koné, code 1234. Vendeur Kouamé Yao, code 5678.</p>}

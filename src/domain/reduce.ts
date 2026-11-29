@@ -1,19 +1,23 @@
 import { lineCostFromAverage, receiveStock } from "./costing";
 import { lineRevenue } from "./money";
-import { consumeLots } from "./stock";
+import { consumeLots, DEFAULT_LOW_STOCK, effectiveThreshold } from "./stock";
 import { roundQty } from "./units";
 import type {
   AppState,
   Customer,
+  DayClosing,
   ProductInput,
   Repayment,
   Sale,
   SaleInput,
+  StockAdjustmentInput,
+  StockCostInput,
   SaleLine,
   Seller,
   Settings,
   StockEntry,
   StockEntryInput,
+  Supplier,
   SyncOperation,
 } from "./types";
 
@@ -22,6 +26,7 @@ const CATALOG = new Set<SyncOperation["type"]>([
   "seller.upsert",
   "product.upsert",
   "customer.upsert",
+  "supplier.upsert",
 ]);
 
 export function compareOps(a: { createdAt: string; id: string }, b: { createdAt: string; id: string }): number {
@@ -38,7 +43,10 @@ export function emptyState(): AppState {
     sellers: {},
     products: {},
     customers: {},
+    suppliers: {},
     stockEntries: {},
+    adjustments: {},
+    closings: {},
     sales: {},
     repayments: {},
     lots: {},
@@ -55,13 +63,33 @@ export function emptyState(): AppState {
 export function reduceAll(ops: SyncOperation[]): AppState {
   const sorted = [...ops].sort(compareOps);
   const state = emptyState();
+  const costs = costCorrections(sorted);
   for (const op of sorted) {
     if (CATALOG.has(op.type)) applyCatalog(state, op);
   }
+  // Settings may arrive after the products: thresholds are resolved once everything is known.
+  for (const product of Object.values(state.products)) {
+    product.lowStockThreshold = effectiveThreshold(product.thresholdOverride, product.category, state.settings?.categoryThresholds);
+  }
   for (const op of sorted) {
-    if (!CATALOG.has(op.type)) applyMovement(state, op);
+    if (!CATALOG.has(op.type)) applyMovement(state, op, costs);
   }
   return state;
+}
+
+/**
+ * Prices filled in after the fact, by entry id (the latest correction wins).
+ * They are applied where the entry sits in time, so the average cost, and the
+ * profit of the sales that followed, are recomputed as if the price had been known.
+ */
+function costCorrections(sorted: SyncOperation[]): Map<string, number> {
+  const costs = new Map<string, number>();
+  for (const op of sorted) {
+    if (op.type !== "stock.cost" || !op.payload || typeof op.payload !== "object") continue;
+    const input = op.payload as StockCostInput;
+    if (input.entryId && Number.isInteger(input.purchaseCost) && input.purchaseCost >= 0) costs.set(input.entryId, input.purchaseCost);
+  }
+  return costs;
 }
 
 function applyCatalog(state: AppState, op: SyncOperation): void {
@@ -85,10 +113,18 @@ function applyCatalog(state: AppState, op: SyncOperation): void {
       const previous = state.products[input.id];
       state.products[input.id] = {
         ...input,
+        lowStockThreshold: input.lowStockThreshold ?? DEFAULT_LOW_STOCK,
+        thresholdOverride: input.lowStockThreshold ?? null,
         units: input.units.map((unit) => ({ ...unit })),
         stockBase: previous?.stockBase ?? 0,
         avgCost: previous?.avgCost ?? 0,
       };
+      return;
+    }
+    case "supplier.upsert": {
+      const supplier = op.payload as Supplier;
+      if (!supplier.id || !supplier.name) return;
+      state.suppliers[supplier.id] = { ...supplier };
       return;
     }
     case "customer.upsert": {
@@ -102,12 +138,21 @@ function applyCatalog(state: AppState, op: SyncOperation): void {
   }
 }
 
-function applyMovement(state: AppState, op: SyncOperation): void {
+function applyMovement(state: AppState, op: SyncOperation, costs: Map<string, number>): void {
   if (!op.payload || typeof op.payload !== "object") return;
   switch (op.type) {
     case "stock.entry":
-      applyStockEntry(state, op.payload as StockEntryInput);
+      applyStockEntry(state, op.payload as StockEntryInput, costs);
       return;
+    case "stock.adjustment":
+      applyAdjustment(state, op.payload as StockAdjustmentInput);
+      return;
+    case "day.close": {
+      const closing = op.payload as DayClosing;
+      if (!closing.id || !/^\d{4}-\d{2}-\d{2}$/.test(closing.date ?? "") || state.closings[closing.id]) return;
+      state.closings[closing.id] = { ...closing, checkedSaleIds: closing.checkedSaleIds ?? [], expected: closing.expected ?? {}, counted: closing.counted ?? {} };
+      return;
+    }
     case "sale.create":
       applySale(state, op.payload as SaleInput);
       return;
@@ -122,18 +167,27 @@ function applyMovement(state: AppState, op: SyncOperation): void {
   }
 }
 
-function applyStockEntry(state: AppState, input: StockEntryInput): void {
-  if (!input.id || state.stockEntries[input.id]) return;
+function applyStockEntry(state: AppState, rawInput: StockEntryInput, costs: Map<string, number>): void {
+  if (!rawInput.id || state.stockEntries[rawInput.id]) return;
+  const missing = rawInput.purchaseCost === null || rawInput.purchaseCost === undefined;
+  const corrected = missing ? costs.get(rawInput.id) : undefined;
+  const input: StockEntryInput = corrected === undefined ? rawInput : { ...rawInput, purchaseCost: corrected };
   const baseQuantity = roundQty(input.quantity * input.factor);
-  const totalCost = input.quantity * input.purchaseCost;
-  if (!(baseQuantity > 0) || !(input.purchaseCost >= 0)) return;
-  const entry: StockEntry = { ...input, baseQuantity, totalCost };
+  const costMissing = input.purchaseCost === null || input.purchaseCost === undefined;
+  const totalCost = costMissing ? 0 : input.quantity * (input.purchaseCost as number);
+  if (!(baseQuantity > 0) || (!costMissing && !((input.purchaseCost as number) >= 0))) return;
+  const entry: StockEntry = { ...input, purchaseCost: costMissing ? null : input.purchaseCost, baseQuantity, totalCost, costMissing };
   state.stockEntries[entry.id] = entry;
   const product = state.products[entry.productId];
   if (!product) return;
-  const next = receiveStock(product.stockBase, product.avgCost, baseQuantity, totalCost);
-  product.stockBase = next.stockBase;
-  product.avgCost = next.avgCost;
+  if (costMissing) {
+    // Unknown price: the stock grows, the average cost stays as it was.
+    product.stockBase = roundQty(product.stockBase + baseQuantity);
+  } else {
+    const next = receiveStock(product.stockBase, product.avgCost, baseQuantity, totalCost);
+    product.stockBase = next.stockBase;
+    product.avgCost = next.avgCost;
+  }
   state.lots[entry.id] = {
     id: entry.id,
     productId: entry.productId,
@@ -143,6 +197,28 @@ function applyStockEntry(state: AppState, input: StockEntryInput): void {
     remainingBase: baseQuantity,
     receivedBase: baseQuantity,
   };
+}
+
+function applyAdjustment(state: AppState, input: StockAdjustmentInput): void {
+  if (!input.id || state.adjustments[input.id]) return;
+  const product = state.products[input.productId];
+  const delta = roundQty(Number(input.baseDelta));
+  if (!product || !Number.isFinite(delta) || delta === 0) return;
+  product.stockBase = roundQty(product.stockBase + delta);
+  if (delta < 0) {
+    consumeLots(Object.values(state.lots), product.id, -delta);
+  } else {
+    state.lots[input.id] = {
+      id: input.id,
+      productId: product.id,
+      productName: product.name,
+      supplierName: "Ajustement",
+      expiryDate: null,
+      remainingBase: delta,
+      receivedBase: delta,
+    };
+  }
+  state.adjustments[input.id] = { ...input, baseDelta: delta, cost: lineCostFromAverage(Math.abs(delta), product.avgCost) };
 }
 
 function applySale(state: AppState, input: SaleInput): void {

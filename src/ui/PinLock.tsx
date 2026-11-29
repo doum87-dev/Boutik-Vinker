@@ -2,11 +2,15 @@ import { useState } from "react";
 import { saveSeller } from "../db/repository";
 import { isHashedPin, verifyPin } from "../domain/pin";
 import type { Seller } from "../domain/types";
+import { getSellerHint, setSellerHint } from "../sync/config";
+import { InstallBanner } from "./install";
 import { Mark } from "./icons";
 
 export function PinLock({ sellers, storeName, logo, onEnter }: { sellers: Seller[]; storeName: string; logo?: string; onEnter: (sellerId: string) => void }) {
   const active = sellers.filter((seller) => seller.active);
-  const [selected, setSelected] = useState<string>(active.find((seller) => seller.role === "owner")?.id ?? active[0]?.id ?? "");
+  const hinted = active.find((seller) => seller.id === getSellerHint());
+  const [showAll, setShowAll] = useState(!hinted);
+  const [selected, setSelected] = useState<string>(hinted?.id ?? active.find((seller) => seller.role === "owner")?.id ?? active[0]?.id ?? "");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [lockedUntil, setLockedUntil] = useState(0);
@@ -53,15 +57,19 @@ export function PinLock({ sellers, storeName, logo, onEnter }: { sellers: Seller
       <div className="gate-card">
         <Mark logo={logo} />
         <p className="kicker">{storeName}</p>
-        <h1>Qui est à la caisse ?</h1>
+        <h1>{showAll ? "Qui est à la caisse ?" : `Bonjour ${hinted?.name}`}</h1>
+        {!showAll && <p className="lede">Entrez votre code à 4 chiffres.</p>}
         <div className="seller-pick">
-          {active.map((seller) => (
+          {(showAll ? active : []).map((seller) => (
             <button key={seller.id} type="button" className={seller.id === selected ? "choice on" : "choice"} onClick={() => { setSelected(seller.id); setPin(""); setError(null); }}>
               <span>{seller.name}</span>
               <small>{seller.role === "owner" ? "Gérant" : "Vendeur"}</small>
             </button>
           ))}
         </div>
+        {!showAll && (
+          <button type="button" className="text-btn" onClick={() => { setSellerHint(""); setShowAll(true); }}>Ce n'est pas moi</button>
+        )}
         <div className="pin-dots" aria-hidden="true">
           {[0, 1, 2, 3].map((index) => <i key={index} className={index < pin.length ? "on" : ""} />)}
         </div>
@@ -75,6 +83,7 @@ export function PinLock({ sellers, storeName, logo, onEnter }: { sellers: Seller
           <button type="button" onClick={() => press("0")}>0</button>
           <button type="button" onClick={() => setPin((value) => value.slice(0, -1))}>⌫</button>
         </div>
+        <InstallBanner />
       </div>
     </main>
   );

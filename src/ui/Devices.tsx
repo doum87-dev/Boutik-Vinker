@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { deviceLabel, disconnect, getDeviceKey, getDeviceRole, getServerUrl, isConnected, normalizeServerUrl, setDeviceKey, setDeviceRole, setServerUrl, type DeviceRole } from "../sync/config";
+import { saveSeller } from "../db/repository";
+import { createId } from "../domain/id";
+import { validatePin } from "../domain/validate";
+import { formatDateTimeFr } from "../domain/dates";
+import { deviceLabel, disconnect, getDeviceKey, getDeviceRole, getServerUrl, isConnected, parseInviteLink, setDeviceKey, setDeviceRole, setServerUrl, type DeviceRole } from "../sync/config";
 import { createInvite, enroll, listDevices, revokeDevice, type DeviceInfo } from "../sync/http";
 import { useSync } from "./sync-context";
 
-const dateTime = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Abidjan", dateStyle: "short", timeStyle: "short" });
 
 function roleLabel(role: DeviceRole | null): string {
   return role === "owner" ? "appareil gérant" : role === "till" ? "caisse" : "appareil";
@@ -16,13 +19,14 @@ export function Devices() {
   const refresh = () => setVersion((value) => value + 1);
   const connected = isConnected();
   const role = getDeviceRole();
-  const [server, setServer] = useState(getServerUrl());
-  const [code, setCode] = useState("");
+  const [link, setLink] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviteRole, setInviteRole] = useState<DeviceRole>("till");
-  const [invite, setInvite] = useState<{ code: string; expiresAt: string; link: string } | null>(null);
+  const [invite, setInvite] = useState<{ code: string; expiresAt: string; link: string; who: string; pin: string } | null>(null);
+  const [sellerName, setSellerName] = useState("");
+  const [sellerPin, setSellerPin] = useState("");
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [currentId, setCurrentId] = useState("");
   const [copied, setCopied] = useState(false);
@@ -44,9 +48,9 @@ export function Devices() {
 
   async function connect(event: React.FormEvent) {
     event.preventDefault();
-    const url = normalizeServerUrl(server);
-    if (!url || !code.trim()) {
-      setError("Indiquez l'adresse du serveur et le code d'invitation.");
+    const { server: url, code } = parseInviteLink(link);
+    if (!url || !code) {
+      setError("Collez le lien d'invitation complet reçu du gérant.");
       return;
     }
     setBusy(true);
@@ -56,7 +60,7 @@ export function Devices() {
       setServerUrl(url);
       setDeviceKey(enrolled.key);
       setDeviceRole(enrolled.role);
-      setCode("");
+      setLink("");
       setMessage("Appareil connecté.");
       refresh();
       await sync.sync(true);
@@ -68,18 +72,39 @@ export function Devices() {
   }
 
   async function makeInvite() {
-    setBusy(true);
     setError(null);
+    let sellerId = "";
+    if (inviteRole === "till") {
+      const pinError = validatePin(sellerPin);
+      if (!sellerName.trim()) return setError("Indiquez le nom du vendeur.");
+      if (pinError) return setError(pinError);
+    }
+    setBusy(true);
     try {
+      if (inviteRole === "till") {
+        // The seller is created first and synced, so the till finds them ready on arrival.
+        sellerId = createId();
+        await saveSeller({ id: sellerId, name: sellerName.trim(), pin: sellerPin, role: "seller", active: true, updatedAt: new Date().toISOString() });
+        await sync.sync(true);
+      }
       const created = await createInvite(getServerUrl(), getDeviceKey(), inviteRole);
-      const link = `${window.location.origin}${window.location.pathname}?serveur=${encodeURIComponent(getServerUrl())}&invite=${created.code}`;
-      setInvite({ ...created, link });
+      const hint = sellerId ? `&vendeur=${sellerId}` : "";
+      const link = `${window.location.origin}${window.location.pathname}?serveur=${encodeURIComponent(getServerUrl())}&invite=${created.code}${hint}`;
+      setInvite({ ...created, link, who: inviteRole === "till" ? sellerName.trim() : "", pin: inviteRole === "till" ? sellerPin : "" });
+      setSellerName("");
+      setSellerPin("");
       setCopied(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Invitation impossible.");
     } finally {
       setBusy(false);
     }
+  }
+
+  function shareLink() {
+    if (!invite) return;
+    const text = `${invite.who ? `Bonjour ${invite.who}, v` : "V"}oici ton accès à la caisse Boutik-Vinker. Ouvre ce lien sur ton téléphone, puis installe l'application : ${invite.link}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
   }
 
   async function copyLink() {
@@ -115,12 +140,8 @@ export function Devices() {
       {!connected && (
         <form onSubmit={(event) => void connect(event)}>
           <label className="field">
-            <span>Adresse du serveur</span>
-            <input value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://…" inputMode="url" />
-          </label>
-          <label className="field">
-            <span>Code d'invitation</span>
-            <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="XXXX-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" />
+            <span>Lien d'invitation</span>
+            <input value={link} onChange={(event) => setLink(event.target.value)} placeholder="Collez le lien reçu du gérant" inputMode="url" autoCapitalize="none" autoComplete="off" />
           </label>
           <button className="primary" type="submit" disabled={busy}>Connecter cet appareil</button>
         </form>
@@ -143,14 +164,25 @@ export function Devices() {
               <option value="till">Caisse (vendeur)</option>
               <option value="owner">Appareil gérant</option>
             </select>
-            <button type="button" className="primary" disabled={busy} onClick={() => void makeInvite()}>Créer une invitation</button>
           </div>
+          {inviteRole === "till" && (
+            <div className="form-grid two" style={{ marginTop: 8 }}>
+              <label className="field"><span>Nom du vendeur</span><input value={sellerName} onChange={(event) => setSellerName(event.target.value)} autoComplete="off" /></label>
+              <label className="field"><span>Son code PIN</span><input value={sellerPin} onChange={(event) => setSellerPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" placeholder="4 chiffres" autoComplete="off" /></label>
+            </div>
+          )}
+          <button type="button" className="primary" disabled={busy} style={{ marginTop: 8 }} onClick={() => void makeInvite()}>{inviteRole === "till" ? "Créer l'accès caisse" : "Créer une invitation"}</button>
           {invite && (
             <div style={{ marginTop: 10 }}>
-              <p className="money" style={{ letterSpacing: 2 }}>{invite.code}</p>
-              <p className="lede">Valable jusqu'à {dateTime.format(new Date(invite.expiresAt))}. Sur l'autre appareil, ouvrez ce lien :</p>
+              <p className="lede">
+                {invite.who ? `Accès prêt pour ${invite.who}. Envoyez-lui ce lien : il installe et ouvre la caisse. Dites-lui seulement son code PIN (${invite.pin}).` : "Envoyez ce lien à l'autre appareil et ouvrez-le : tout est rempli automatiquement."}
+                {" "}Valable jusqu'à {formatDateTimeFr(invite.expiresAt)}, une seule fois.
+              </p>
               <input readOnly value={invite.link} onFocus={(event) => event.target.select()} aria-label="Lien d'invitation" />
-              <button type="button" className="ghost" style={{ marginTop: 8 }} onClick={() => void copyLink()}>{copied ? "Lien copié" : "Copier le lien"}</button>
+              <div className="actions" style={{ marginTop: 8 }}>
+                <button type="button" className="primary" onClick={() => void shareLink()}>Envoyer par WhatsApp</button>
+                <button type="button" className="ghost" onClick={() => void copyLink()}>{copied ? "Lien copié" : "Copier le lien"}</button>
+              </div>
             </div>
           )}
           <h3 style={{ marginTop: 16 }}>Appareils connectés</h3>
@@ -161,7 +193,7 @@ export function Devices() {
                 {device.name}{device.id === currentId ? " (cet appareil)" : ""}
                 <br />
                 <small className="muted">
-                  {roleLabel(device.role)} · {device.revoked ? "retiré" : device.lastSeen ? `vu ${dateTime.format(new Date(device.lastSeen))}` : "jamais vu"}
+                  {roleLabel(device.role)} · {device.revoked ? "retiré" : device.lastSeen ? `vu ${formatDateTimeFr(device.lastSeen)}` : "jamais vu"}
                 </small>
               </span>
               {!device.revoked && device.id !== currentId && (

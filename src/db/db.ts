@@ -1,6 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import type {
   Customer,
+  DayClosing,
   Lot,
   Product,
   Repayment,
@@ -8,7 +9,9 @@ import type {
   Seller,
   Settings,
   StockEntry,
+  StockAdjustment,
   StoredOperation,
+  Supplier,
 } from "../domain/types";
 
 export interface MetaRow {
@@ -21,6 +24,9 @@ export class BoutikDB extends Dexie {
   sales!: Table<Sale, string>;
   stockEntries!: Table<StockEntry, string>;
   customers!: Table<Customer, string>;
+  suppliers!: Table<Supplier, string>;
+  stockAdjustments!: Table<StockAdjustment, string>;
+  dayClosings!: Table<DayClosing, string>;
   repayments!: Table<Repayment, string>;
   sellers!: Table<Seller, string>;
   settings!: Table<Settings, string>;
@@ -42,6 +48,9 @@ export class BoutikDB extends Dexie {
       operations: "id, createdAt, synced, seq",
       meta: "key",
     });
+    this.version(2).stores({ suppliers: "id, name" });
+    this.version(3).stores({ stockAdjustments: "id, productId, createdAt, reason" });
+    this.version(4).stores({ dayClosings: "id, date" });
   }
 }
 
@@ -52,6 +61,9 @@ export const projectionTables = [
   db.sales,
   db.stockEntries,
   db.customers,
+  db.suppliers,
+  db.stockAdjustments,
+  db.dayClosings,
   db.repayments,
   db.sellers,
   db.settings,

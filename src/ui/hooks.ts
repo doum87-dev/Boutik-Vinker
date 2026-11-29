@@ -34,3 +34,11 @@ export function useLots() {
 export function useSettingsRow() {
   return useLiveQuery(() => db.settings.get("main"), []);
 }
+
+export function useSuppliers() {
+  return useLiveQuery(() => db.suppliers.toArray(), []);
+}
+
+export function useAdjustments() {
+  return useLiveQuery(() => db.stockAdjustments.toArray(), []);
+}

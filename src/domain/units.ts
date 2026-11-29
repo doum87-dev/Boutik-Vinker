@@ -37,5 +37,26 @@ export function assertFactor(factor: number): void {
 
 export function formatQty(value: number): string {
   const rounded = roundQty(value);
-  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 }).format(rounded);
+  // Same non-breaking space as the amounts, so thousands look the same everywhere.
+  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 }).format(rounded).replace(/\u202f/g, "\u00a0");
+}
+
+const INVARIABLE_UNITS = new Set(["kg", "g", "l", "cl", "ml", "m", "cm", "mm", "t"]);
+
+/** "pièce" → "pièces" from 2 on (1,5 is singular in French). Only the first word takes the s: "sac de 25 kg" → "sacs de 25 kg". */
+export function pluralUnit(name: string, quantity: number): string {
+  const trimmed = name.trim();
+  if (!trimmed || !(Math.abs(quantity) >= 2)) return trimmed;
+  const [first, ...rest] = trimmed.split(/\s+/);
+  const lower = first.toLowerCase();
+  if (INVARIABLE_UNITS.has(lower) || /[sxz]$/.test(lower) || /^\W|\d/.test(lower)) return trimmed;
+  let plural = `${first}s`;
+  if (/(au|eu)$/.test(lower)) plural = `${first}x`;
+  else if (/al$/.test(lower)) plural = `${first.slice(0, -2)}aux`;
+  return [plural, ...rest].join(" ");
+}
+
+/** "22 pièces", "1 pièce", "2,5 kg". */
+export function formatQtyUnit(quantity: number, unitName: string): string {
+  return `${formatQty(quantity)} ${pluralUnit(unitName, quantity)}`.trim();
 }

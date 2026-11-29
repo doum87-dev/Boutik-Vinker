@@ -86,3 +86,26 @@ export function daysUntil(isoDate: string, today = abidjanDateISO()): number {
   const b = Date.UTC(y2, m2 - 1, d2);
   return Math.round((b - a) / 86_400_000);
 }
+
+/** "2026-10-01" → "01/10/2026". The one date format used on screen. */
+export function formatDateFr(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
+}
+
+/** "29/11/2026 14:05" — day, month, year, then the time, on the Abidjan clock. */
+export function formatDateTimeFr(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: ABIDJAN_TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
+}

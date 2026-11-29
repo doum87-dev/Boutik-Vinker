@@ -1,50 +1,174 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { receiveStock } from "../domain/costing";
-import { abidjanDateISO } from "../domain/dates";
+import { abidjanDateISO, formatDateFr } from "../domain/dates";
 import { createId } from "../domain/id";
+import { INITIAL_SUPPLIER } from "../domain/importProducts";
 import { formatFcfa } from "../domain/money";
-import { formatQty } from "../domain/units";
-import type { StockEntryInput } from "../domain/types";
+import { supplierNames } from "../domain/suppliers";
+import { formatQty, formatQtyUnit } from "../domain/units";
+import type { StockEntry, StockEntryInput } from "../domain/types";
 import { validateStockEntry } from "../domain/validate";
-import { saveStockEntry } from "../db/repository";
-import { useEntries, useProducts } from "./hooks";
+import { saveDelivery, saveStockCost } from "../db/repository";
+import { useAdjustments, useEntries, useProducts, useSales, useSuppliers } from "./hooks";
+import { StockCount } from "./StockCount";
+import { StockMovements } from "./StockMovements";
+import { StockOut } from "./StockOut";
+import { StockOverview } from "./StockOverview";
 import { useSession } from "./session";
+
+type Tab = "overview" | "entries" | "movements";
+
+const TABS: { id: Tab; label: string; param: string }[] = [
+  { id: "overview", label: "Vue d'ensemble", param: "ensemble" },
+  { id: "entries", label: "Entrées", param: "entrees" },
+  { id: "movements", label: "Mouvements", param: "mouvements" },
+];
 
 export function StockPage() {
   const { seller } = useSession();
   const products = useProducts() ?? [];
   const entries = useEntries() ?? [];
-  const [open, setOpen] = useState(false);
-  if (seller.role !== "owner") return <p>Le réapprovisionnement est réservé au gérant.</p>;
+  const adjustments = useAdjustments() ?? [];
+  const sales = useSales() ?? [];
+  const supplierRows = useSuppliers() ?? [];
+  const [params, setParams] = useSearchParams();
+  const [dialog, setDialog] = useState<"entry" | "out" | "count" | null>(null);
+  if (seller.role !== "owner") return <p>La gestion du stock est réservée au gérant.</p>;
+
+  const tab = TABS.find((item) => item.param === params.get("onglet"))?.id ?? "overview";
   const recent = entries.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 40);
-  const suppliers = [...new Set(entries.map((entry) => entry.supplierName))];
+  const suppliers = supplierNames(supplierRows, entries.map((entry) => entry.supplierName)).filter((name) => name !== INITIAL_SUPPLIER);
+  const missing = entries.filter((entry) => entry.costMissing).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 
   return (
     <div>
       <div className="page-head">
         <div>
-          <h2>Réapprovisionnement</h2>
+          <h2>Stock</h2>
         </div>
-        <button type="button" className="primary" onClick={() => setOpen(true)}>Nouvelle entrée</button>
+        <div className="actions">
+          <button type="button" className="ghost" onClick={() => setDialog("count")} disabled={products.length === 0}>Comptage</button>
+          <button type="button" className="ghost" onClick={() => setDialog("out")} disabled={products.length === 0}>Sortie</button>
+          <button type="button" className="primary" onClick={() => setDialog("entry")} disabled={products.length === 0}>Nouvelle entrée</button>
+        </div>
       </div>
-      {products.length === 0 && <p className="muted">Ajoutez d'abord un produit. <Link to="/produits/nouveau">Nouveau produit</Link></p>}
-      <div className="grid-2">
-        {recent.map((entry) => (
-          <article key={entry.id} className="ticket" style={{ padding: 12, boxShadow: "none" }}>
-            <div className="row-between">
-              <strong>{entry.productName}</strong>
-              <span>{formatQty(entry.quantity)} {entry.unitName}</span>
-            </div>
-            <p className="muted">{entry.supplierName} · {entry.businessDate} · {formatFcfa(entry.purchaseCost)} / {entry.unitName}</p>
-            {entry.expiryDate && <p className="muted">Péremption {entry.expiryDate}</p>}
-          </article>
+      <div className="tabs" role="tablist" aria-label="Sections du stock" style={{ marginBottom: 12, width: "fit-content", maxWidth: "100%", overflowX: "auto" }}>
+        {TABS.map((item) => (
+          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setParams(item.id === "overview" ? {} : { onglet: item.param })}>
+            {item.label}
+          </button>
         ))}
       </div>
-      {recent.length === 0 && <p className="muted">Aucune entrée pour le moment.</p>}
-      {open && <EntryForm products={products} suppliers={suppliers} onClose={() => setOpen(false)} sellerId={seller.id} sellerName={seller.name} />}
+      {products.length === 0 && <p className="muted">Ajoutez d'abord un produit. <Link to="/produits/nouveau">Nouveau produit</Link></p>}
+
+      {tab === "overview" && (
+        <>
+          {missing.length > 0 && (
+            <p className="alert" role="status" style={{ marginBottom: 10 }}>
+              {missing.length} entrée{missing.length > 1 ? "s" : ""} sans prix d'achat. <button type="button" className="text-btn" style={{ minHeight: 0 }} onClick={() => setParams({ onglet: "entrees" })}>Compléter</button>
+            </p>
+          )}
+          <StockOverview products={products} />
+        </>
+      )}
+
+      {tab === "entries" && (
+        <>
+          {missing.length > 0 && <MissingCosts entries={missing} seller={seller} />}
+          <div className="grid-2">
+            {recent.map((entry) => (
+              <article key={entry.id} className="ticket" style={{ padding: 12, boxShadow: "none" }}>
+                <div className="row-between">
+                  <strong>{entry.productName}</strong>
+                  <span>{formatQtyUnit(entry.quantity, entry.unitName)}</span>
+                </div>
+                <p className="muted">
+                  {entry.supplierName} · {formatDateFr(entry.businessDate)} ·{" "}
+                  {entry.costMissing ? <span className="badge warn">Prix d'achat manquant</span> : `${formatFcfa(entry.purchaseCost ?? 0)} / ${entry.unitName}`}
+                </p>
+                {entry.expiryDate && <p className="muted">Péremption {formatDateFr(entry.expiryDate)}</p>}
+              </article>
+            ))}
+          </div>
+          {recent.length === 0 && <p className="muted">Aucune entrée pour le moment.</p>}
+        </>
+      )}
+
+      {tab === "movements" && <StockMovements products={products} entries={entries} adjustments={adjustments} sales={sales} />}
+
+      {dialog === "entry" && <EntryForm products={products} suppliers={suppliers} onClose={() => setDialog(null)} sellerId={seller.id} sellerName={seller.name} />}
+      {dialog === "out" && <StockOut products={products} seller={seller} onClose={() => setDialog(null)} />}
+      {dialog === "count" && <StockCount products={products} seller={seller} onClose={() => setDialog(null)} />}
     </div>
   );
+}
+
+function MissingCosts({ entries, seller }: { entries: StockEntry[]; seller: { id: string; name: string } }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function complete(entry: StockEntry) {
+    const raw = (values[entry.id] ?? "").trim();
+    const cost = Number(raw);
+    if (raw === "" || !Number.isInteger(cost) || cost < 0) {
+      setErrors((current) => ({ ...current, [entry.id]: "Entrez un nombre entier de francs CFA." }));
+      return;
+    }
+    setBusy(entry.id);
+    try {
+      await saveStockCost(entry.id, cost, seller);
+      setErrors((current) => ({ ...current, [entry.id]: "" }));
+    } catch (caught) {
+      setErrors((current) => ({ ...current, [entry.id]: caught instanceof Error ? caught.message : "Enregistrement impossible." }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card" style={{ marginBottom: 12, borderColor: "var(--warn)" }} aria-label="Prix d'achat manquants">
+      <h3>{entries.length} entrée{entries.length > 1 ? "s" : ""} sans prix d'achat</h3>
+      <p className="muted">Tant qu'ils manquent, le coût moyen et les bénéfices de ces produits sont incomplets. Une fois le prix saisi, ils sont recalculés.</p>
+      {entries.map((entry) => (
+        <div key={entry.id} className="line" style={{ gridTemplateColumns: "1fr auto" }}>
+          <div>
+            <strong>{entry.productName}</strong>
+            <div className="muted">{formatQtyUnit(entry.quantity, entry.unitName)} · {entry.supplierName} · {formatDateFr(entry.businessDate)}</div>
+            {errors[entry.id] && <div style={{ color: "var(--danger)" }}>{errors[entry.id]}</div>}
+          </div>
+          <div className="actions" style={{ flexWrap: "nowrap" }}>
+            <input
+              aria-label={`Prix d'achat de ${entry.productName} par ${entry.unitName}`}
+              value={values[entry.id] ?? ""}
+              onChange={(event) => setValues((current) => ({ ...current, [entry.id]: event.target.value }))}
+              inputMode="numeric"
+              placeholder={`F / ${entry.unitName}`}
+              style={{ width: 110, minHeight: 36 }}
+            />
+            <button type="button" className="primary" disabled={busy === entry.id} onClick={() => void complete(entry)}>OK</button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+type ProductList = ReturnType<typeof useProducts> extends infer T ? Exclude<T, undefined> : never;
+
+interface DraftLine {
+  key: string;
+  productId: string;
+  unitId: string;
+  quantity: string;
+  cost: string;
+  expiry: string;
+}
+
+function newLine(products: ProductList, productId = ""): DraftLine {
+  const product = products.find((item) => item.id === productId) ?? products[0];
+  return { key: createId(), productId: product?.id ?? "", unitId: product?.units[0]?.id ?? "", quantity: "1", cost: "", expiry: "" };
 }
 
 function EntryForm({
@@ -54,61 +178,74 @@ function EntryForm({
   sellerId,
   sellerName,
 }: {
-  products: ReturnType<typeof useProducts> extends infer T ? Exclude<T, undefined> : never;
+  products: ProductList;
   suppliers: string[];
   onClose: () => void;
   sellerId: string;
   sellerName: string;
 }) {
-  const [productId, setProductId] = useState(products[0]?.id ?? "");
-  const product = products.find((item) => item.id === productId);
-  const [unitId, setUnitId] = useState(product?.units[0]?.id ?? "");
-  const unit = product?.units.find((item) => item.id === unitId) ?? product?.units[0];
   const [supplier, setSupplier] = useState("");
-  const [quantity, setQuantity] = useState("1");
-  const [cost, setCost] = useState("");
   const [businessDate, setBusinessDate] = useState(abidjanDateISO());
-  const [expiry, setExpiry] = useState("");
+  const [lines, setLines] = useState<DraftLine[]>(() => [newLine(products)]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const preview = useMemo(() => {
-    if (!product || !unit) return null;
-    const qty = Number(quantity);
-    const purchase = Number(cost);
-    if (!(qty > 0) || !(purchase >= 0)) return null;
+  function update(key: string, patch: Partial<DraftLine>) {
+    setLines((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
+  function previewOf(line: DraftLine) {
+    const product = products.find((item) => item.id === line.productId);
+    const unit = product?.units.find((item) => item.id === line.unitId);
+    const qty = Number(line.quantity);
+    if (!product || !unit || !(qty > 0)) return null;
     const base = qty * unit.factor;
+    if (line.cost.trim() === "") return { product, stock: product.stockBase + base, cost: null as number | null };
+    const purchase = Number(line.cost);
+    if (!(purchase >= 0)) return null;
     const next = receiveStock(product.stockBase, product.avgCost, base, qty * purchase);
-    return next;
-  }, [product, unit, quantity, cost]);
+    return { product, stock: next.stockBase, cost: next.avgCost as number | null };
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!product || !unit) return;
-    const input: StockEntryInput = {
-      id: createId(),
-      createdAt: new Date().toISOString(),
-      businessDate,
-      productId: product.id,
-      productName: product.name,
-      supplierName: supplier.trim(),
-      unitId: unit.id,
-      unitName: unit.name,
-      factor: unit.factor,
-      quantity: Number(quantity),
-      purchaseCost: Number(cost),
-      expiryDate: expiry || null,
-      sellerId,
-      sellerName,
-    };
-    const message = validateStockEntry(input);
-    if (message) {
-      setError(message);
-      return;
+    const now = Date.now();
+    const deliveryId = createId();
+    const inputs: StockEntryInput[] = [];
+    for (const [index, line] of lines.entries()) {
+      const product = products.find((item) => item.id === line.productId);
+      const unit = product?.units.find((item) => item.id === line.unitId);
+      if (!product || !unit) {
+        setError(`Ligne ${index + 1} : choisissez un produit.`);
+        return;
+      }
+      const input: StockEntryInput = {
+        id: createId(),
+        createdAt: new Date(now + index).toISOString(),
+        businessDate,
+        productId: product.id,
+        productName: product.name,
+        supplierName: supplier.trim(),
+        unitId: unit.id,
+        unitName: unit.name,
+        factor: unit.factor,
+        quantity: Number(line.quantity),
+        purchaseCost: line.cost.trim() === "" ? null : Number(line.cost),
+        expiryDate: line.expiry || null,
+        sellerId,
+        sellerName,
+        deliveryId,
+      };
+      const message = validateStockEntry(input);
+      if (message) {
+        setError(lines.length > 1 ? `Ligne ${index + 1} (${product.name}) : ${message}` : message);
+        return;
+      }
+      inputs.push(input);
     }
     setBusy(true);
     try {
-      await saveStockEntry(input);
+      await saveDelivery(inputs);
       onClose();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Entrée impossible.");
@@ -118,39 +255,55 @@ function EntryForm({
 
   return (
     <div className="modal-back" onClick={onClose}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="entry-title" onClick={(event) => event.stopPropagation()} onSubmit={(event) => void save(event)}>
-        <h2 id="entry-title">Nouvelle entrée</h2>
-        <label className="field">
-          <span>Produit</span>
-          <select aria-label="Produit" value={productId} onChange={(event) => {
-            const next = products.find((item) => item.id === event.target.value);
-            setProductId(event.target.value);
-            setUnitId(next?.units[0]?.id ?? "");
-          }}>
-            {products.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-        <label className="field">
-          <span>Unité</span>
-          <select aria-label="Unité" value={unit?.id ?? ""} onChange={(event) => setUnitId(event.target.value)}>
-            {product?.units.map((item) => <option key={item.id} value={item.id}>{item.name} (×{formatQty(item.factor)})</option>)}
-          </select>
-        </label>
-        <label className="field">
-          <span>Fournisseur</span>
-          <input value={supplier} onChange={(event) => setSupplier(event.target.value)} list="fournisseurs" required placeholder="Ex. Marché de Marcory" />
-          <datalist id="fournisseurs">{suppliers.map((name) => <option key={name} value={name} />)}</datalist>
-        </label>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="entry-title" onClick={(event) => event.stopPropagation()} onSubmit={(event) => void save(event)} style={{ width: "min(640px, 100%)" }}>
+        <h2 id="entry-title">Bon de livraison</h2>
         <div className="form-grid two">
-          <label className="field"><span>Quantité</span><input aria-label="Quantité" type="number" min="0" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label>
-          <label className="field"><span>Prix d'achat unitaire</span><input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="numeric" required /></label>
+          <label className="field">
+            <span>Fournisseur</span>
+            <input value={supplier} onChange={(event) => setSupplier(event.target.value)} list="fournisseurs" required placeholder="Ex. Marché de Marcory" />
+            <datalist id="fournisseurs">{suppliers.map((name) => <option key={name} value={name} />)}</datalist>
+          </label>
           <label className="field"><span>Date d'entrée</span><input type="date" value={businessDate} onChange={(event) => setBusinessDate(event.target.value)} required /></label>
-          <label className="field"><span>Péremption (facultatif)</span><input type="date" value={expiry} onChange={(event) => setExpiry(event.target.value)} /></label>
         </div>
-        {preview && product && <p className="ok-note">Stock après entrée : {formatQty(preview.stockBase)} {product.baseUnitName}. Nouveau CUMP : {formatFcfa(preview.avgCost)} / {product.baseUnitName}.</p>}
+        {lines.map((line, index) => {
+          const product = products.find((item) => item.id === line.productId);
+          const preview = previewOf(line);
+          return (
+            <div className="unit-card" key={line.key}>
+              <label className="field">
+                <span>Produit{lines.length > 1 ? ` ${index + 1}` : ""}</span>
+                <select aria-label={`Produit ${index + 1}`} value={line.productId} onChange={(event) => {
+                  const next = products.find((item) => item.id === event.target.value);
+                  update(line.key, { productId: event.target.value, unitId: next?.units[0]?.id ?? "" });
+                }}>
+                  {products.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              <div className="form-grid two">
+                <label className="field">
+                  <span>Unité</span>
+                  <select aria-label={`Unité ${index + 1}`} value={line.unitId} onChange={(event) => update(line.key, { unitId: event.target.value })}>
+                    {product?.units.map((item) => <option key={item.id} value={item.id}>{item.name} (×{formatQty(item.factor)})</option>)}
+                  </select>
+                </label>
+                <label className="field"><span>Quantité</span><input aria-label={`Quantité ${index + 1}`} type="number" min="0" step="any" value={line.quantity} onChange={(event) => update(line.key, { quantity: event.target.value })} required /></label>
+                <label className="field"><span>Prix d'achat unitaire (facultatif)</span><input aria-label={`Prix d'achat ${index + 1}`} value={line.cost} onChange={(event) => update(line.key, { cost: event.target.value })} inputMode="numeric" /></label>
+                <label className="field"><span>Péremption (facultatif)</span><input type="date" value={line.expiry} onChange={(event) => update(line.key, { expiry: event.target.value })} /></label>
+              </div>
+              {preview && (
+                <p className="muted">
+                  Stock après entrée : {formatQtyUnit(preview.stock, preview.product.baseUnitName)}.{" "}
+                  {preview.cost === null ? "Sans prix d'achat, le coût moyen ne change pas." : `Nouveau CUMP : ${formatFcfa(preview.cost)} / ${preview.product.baseUnitName}.`}
+                </p>
+              )}
+              {lines.length > 1 && <button type="button" className="text-btn" onClick={() => setLines((rows) => rows.filter((row) => row.key !== line.key))}>Retirer la ligne</button>}
+            </div>
+          );
+        })}
+        <button type="button" className="text-btn" onClick={() => setLines((rows) => [...rows, newLine(products)])}>Ajouter un produit</button>
         {error && <p className="alert" role="alert">{error}</p>}
         <div className="actions">
-          <button className="primary green" type="submit" disabled={busy}>Enregistrer l'entrée</button>
+          <button className="primary" type="submit" disabled={busy}>{busy ? "Enregistrement…" : lines.length > 1 ? `Enregistrer les ${lines.length} lignes` : "Enregistrer l'entrée"}</button>
           <button type="button" className="text-btn" onClick={onClose}>Annuler</button>
         </div>
       </form>

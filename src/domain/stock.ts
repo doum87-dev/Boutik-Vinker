@@ -1,5 +1,5 @@
 import { formatQty } from "./units";
-import type { Lot, Product } from "./types";
+import type { Lot, Product, ProductUnit } from "./types";
 
 export class StockError extends Error {
   constructor(message: string) {
@@ -29,8 +29,27 @@ export function assertEnoughStock(requests: { product: Product; baseQuantity: nu
   if (messages.length) throw new StockError(messages.join(" "));
 }
 
+/** Alert threshold when neither the product nor its category sets one. */
+export const DEFAULT_LOW_STOCK = 5;
+
+export function effectiveThreshold(override: number | null, category: string, categoryThresholds?: Record<string, number>): number {
+  if (override !== null && override !== undefined) return override;
+  const fromCategory = categoryThresholds?.[category];
+  return fromCategory !== undefined && Number.isFinite(fromCategory) && fromCategory >= 0 ? fromCategory : DEFAULT_LOW_STOCK;
+}
+
 export function isLowStock(product: Product): boolean {
   return !product.archived && product.stockBase <= product.lowStockThreshold;
+}
+
+/** Sale units priced at or under what they cost (average cost × factor). Nothing to say while the cost is unknown (0). */
+export function unitsBelowCost(units: ProductUnit[], avgCost: number): ProductUnit[] {
+  if (!(avgCost > 0)) return [];
+  return units.filter((unit) => unit.salePrice <= Math.round(avgCost * unit.factor));
+}
+
+export function isBelowCost(product: Product): boolean {
+  return !product.archived && unitsBelowCost(product.units, product.avgCost).length > 0;
 }
 
 export function consumeLots(lots: Lot[], productId: string, baseQuantity: number): void {

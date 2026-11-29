@@ -49,7 +49,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setDeviceKey("");
         setConfigured(false);
       }
-      setError(caught instanceof Error ? caught.message : "Échec de la synchronisation.");
+      if (manual || caught instanceof AuthError) setError(caught instanceof Error ? caught.message : "Échec de la synchronisation.");
     } finally {
       setSyncing(false);
     }

@@ -6,6 +6,8 @@ import { verifyPin } from "../domain/pin";
 import { validatePin } from "../domain/validate";
 import { disconnect, setServerUrl } from "../sync/config";
 import { Devices } from "./Devices";
+import { CategoryThresholds } from "./CategoryThresholds";
+import { OfflineStatus } from "./OfflineStatus";
 import { Mark } from "./icons";
 import { useSession } from "./session";
 
@@ -180,6 +182,7 @@ export function SettingsPage() {
           <button className="primary green" type="submit">Enregistrer</button>
         </div>
       </form>
+      <CategoryThresholds settings={settings} />
       <Devices />
       <section className="card" style={{ marginTop: 12 }}>
         <h3>Crédit client</h3>
@@ -187,6 +190,7 @@ export function SettingsPage() {
       </section>
       <section className="card" style={{ marginTop: 12 }}>
         <h3>Installer sur le téléphone</h3>
+        <OfflineStatus />
         {install && <button type="button" className="primary" onClick={() => void install.prompt()}>Installer l'application</button>}
       </section>
       <section className="card" style={{ marginTop: 12 }}>

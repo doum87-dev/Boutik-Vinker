@@ -5,6 +5,7 @@ const SERVER_KEY = "boutik-vinker-server-url";
 const AUTH_KEY = "boutik-vinker-device-key";
 const ROLE_KEY = "boutik-vinker-device-role";
 const INVITE_KEY = "boutik-vinker-invite";
+const SELLER_HINT_KEY = "boutik-vinker-seller-hint";
 
 const memory = new Map<string, string>();
 
@@ -80,6 +81,16 @@ export function setPendingInvite(code: string): void {
   else store().removeItem(INVITE_KEY);
 }
 
+/** The seller the invitation was made for, so the till opens straight on their PIN pad. */
+export function getSellerHint(): string {
+  return store().getItem(SELLER_HINT_KEY) ?? "";
+}
+
+export function setSellerHint(id: string): void {
+  if (id) store().setItem(SELLER_HINT_KEY, id);
+  else store().removeItem(SELLER_HINT_KEY);
+}
+
 /** Forgets the connection (not the shop data on this device). */
 export function disconnect(): void {
   setDeviceKey("");
@@ -95,6 +106,22 @@ export function deviceLabel(): string {
   return browser ? `${system} · ${browser}` : system;
 }
 
+/** Extracts the server and the code from a pasted invitation link (or a bare code). */
+export function parseInviteLink(raw: string): { server: string; code: string } {
+  const text = raw.trim();
+  const match = text.match(/https?:\/\/\S+/i);
+  if (!match) return { server: "", code: text };
+  try {
+    const url = new URL(match[0]);
+    const hashQuery = url.hash.includes("?") ? url.hash.slice(url.hash.indexOf("?") + 1) : "";
+    const params = [url.searchParams, new URLSearchParams(hashQuery)];
+    const read = (name: string) => params.map((item) => item.get(name)).find(Boolean) ?? "";
+    return { server: normalizeServerUrl(read("serveur")), code: read("invite") };
+  } catch {
+    return { server: "", code: "" };
+  }
+}
+
 /** Reads ?serveur= and ?invite= from the opened link, keeps them, and removes them from the address bar. */
 export function captureServerFromLocation(): void {
   if (typeof window === "undefined") return;
@@ -103,7 +130,9 @@ export function captureServerFromLocation(): void {
   const read = (name: string) => params.map((item) => item.get(name)).find(Boolean) ?? "";
   const server = read("serveur");
   const invite = read("invite");
+  const seller = read("vendeur");
   if (!server && !invite) return;
+  if (seller) setSellerHint(seller);
   if (server) {
     const url = normalizeServerUrl(server);
     if (url && url !== getServerUrl()) disconnect();

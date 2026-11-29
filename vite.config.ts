@@ -10,6 +10,7 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png"],
       manifest: {
+        id: "./",
         name: "Boutik-Vinker",
         short_name: "Boutik",
         description: "Stock et ventes pour supérette, utilisable hors ligne.",
@@ -30,14 +31,15 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2,ico,webmanifest}"],
         navigateFallback: "index.html",
+        cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),
   ],
   server: {
-    allowedHosts: [".devtunnels.ms"],
+    allowedHosts: [".devtunnels.ms", ".trycloudflare.com"],
   },
   preview: {
-    allowedHosts: [".devtunnels.ms"],
+    allowedHosts: [".devtunnels.ms", ".trycloudflare.com"],
   },
 });

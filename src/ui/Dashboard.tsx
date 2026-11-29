@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { summarize } from "../domain/dashboard";
-import { formatLongDate, greeting, type Period } from "../domain/dates";
+import { formatDateFr, formatLongDate, greeting, type Period } from "../domain/dates";
+import { stockStatus } from "../domain/inventory";
 import { formatFcfa } from "../domain/money";
-import { formatQty } from "../domain/units";
+import { formatQtyUnit } from "../domain/units";
 import { paymentLabel, type PaymentMethod } from "../domain/types";
-import { useLots, useProducts, useSales, useSellers } from "./hooks";
+import { useEntries, useLots, useProducts, useSales, useSellers } from "./hooks";
 import { Receipt, type ReceiptData } from "./Receipt";
 import { useSession } from "./session";
 
@@ -20,6 +21,7 @@ export function DashboardPage() {
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const owner = seller.role === "owner";
   const products = useProducts() ?? [];
+  const missingCosts = (useEntries() ?? []).filter((entry) => entry.costMissing).length;
   const sales = useSales() ?? [];
   const lots = useLots() ?? [];
   const sellers = useSellers() ?? [];
@@ -60,6 +62,11 @@ export function DashboardPage() {
           ))}
         </div>
       </div>
+      {owner && missingCosts > 0 && (
+        <p className="alert" role="status" style={{ marginBottom: 12 }}>
+          {missingCosts} entrée{missingCosts > 1 ? "s" : ""} de stock sans prix d'achat : les bénéfices sont incomplets. <Link to="/stock?onglet=entrees">Compléter</Link>
+        </p>
+      )}
       {owner && sellers.filter((item) => item.active).length > 1 && (
         <label className="field">
           <span>Vendeur</span>
@@ -110,7 +117,7 @@ export function DashboardPage() {
           {summary.bestSellers.length === 0 && <p className="muted">Les ventes apparaîtront ici.</p>}
           {summary.bestSellers.map((item) => (
             <div className="line" key={item.productId}>
-              <span>{item.name}<br /><small className="muted">{formatQty(item.baseQuantity)} unité{item.baseQuantity > 1 ? "s" : ""} de base</small></span>
+              <span>{item.name}<br /><small className="muted">{formatQtyUnit(item.baseQuantity, products.find((product) => product.id === item.productId)?.baseUnitName ?? "unité")}</small></span>
               <strong>{formatFcfa(item.revenue)}</strong>
             </div>
           ))}
@@ -120,13 +127,13 @@ export function DashboardPage() {
           {summary.lowStock.length === 0 && summary.expiring.length === 0 && <p className="muted">Rien d'urgent. Le stock tient.</p>}
           {summary.lowStock.slice(0, 5).map((product) => (
             <div className="alert-row" key={product.id}>
-              <span>{product.name}<br /><small className="muted">{formatQty(product.stockBase)} {product.baseUnitName}</small></span>
-              <span className="badge warn">Stock bas</span>
+              <span>{product.name}<br /><small className="muted">{formatQtyUnit(product.stockBase, product.baseUnitName)}</small></span>
+              {stockStatus(product) === "out" ? <span className="badge danger">Rupture</span> : <span className="badge warn">Stock bas</span>}
             </div>
           ))}
           {summary.expiring.slice(0, 5).map((item) => (
             <div className="alert-row" key={item.lot.id}>
-              <span>{item.lot.productName}<br /><small className="muted">{item.lot.supplierName} · {item.days < 0 ? "Périmé" : item.days === 0 ? "Aujourd'hui" : `${item.days} j`}</small></span>
+              <span>{item.lot.productName}<br /><small className="muted">{item.lot.supplierName} · {item.lot.expiryDate ? formatDateFr(item.lot.expiryDate) : ""} · {item.days < 0 ? "Périmé" : item.days === 0 ? "Aujourd'hui" : `${item.days} j`}</small></span>
               <span className={item.days < 0 ? "badge danger" : "badge warn"}>{item.days < 0 ? "Périmé" : "Péremption"}</span>
             </div>
           ))}
@@ -156,7 +163,7 @@ export function DashboardPage() {
                 <strong>{formatFcfa(sale.total)}</strong>
                 <span className="badge">{paymentLabel(sale.paymentMethod)}</span>
               </div>
-              <p className="muted">{sale.sellerName} · {sale.lines.map((line) => `${formatQty(line.quantity)} ${line.unitName} ${line.productName}`).join(", ")}</p>
+              <p className="muted">{sale.sellerName} · {sale.lines.map((line) => `${formatQtyUnit(line.quantity, line.unitName)} ${line.productName}`).join(", ")}</p>
               <button type="button" className="text-btn" onClick={() => setReceipt(sale)}>Reçu</button>
             </article>
           ))}

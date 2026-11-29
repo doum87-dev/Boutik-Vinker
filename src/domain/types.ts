@@ -27,6 +27,10 @@ export type OperationType =
   | "product.upsert"
   | "customer.upsert"
   | "stock.entry"
+  | "stock.cost"
+  | "stock.adjustment"
+  | "day.close"
+  | "supplier.upsert"
   | "sale.create"
   | "repayment.create";
 
@@ -48,6 +52,8 @@ export interface Settings {
   storeName: string;
   creditEnabled: boolean;
   expiryAlertDays: number;
+  /** Default alert threshold per category, for products that do not set their own. */
+  categoryThresholds?: Record<string, number>;
   /** Small square image of the shop, as a data URL. */
   logo?: string;
   updatedAt: string;
@@ -75,13 +81,20 @@ export interface ProductInput {
   category: string;
   barcode: string;
   baseUnitName: string;
-  lowStockThreshold: number;
+  /** Alert threshold of this product. `null` = use the category default (then the general one). */
+  lowStockThreshold: number | null;
   units: ProductUnit[];
   updatedAt: string;
   archived: boolean;
+  /** Who last saved this product, for the audit trail. */
+  updatedBy?: { id: string; name: string };
 }
 
-export interface Product extends ProductInput {
+export interface Product extends Omit<ProductInput, "lowStockThreshold"> {
+  /** The threshold in force: the product's own, else its category's, else the general one. */
+  lowStockThreshold: number;
+  /** What was set on the product itself (`null` when it follows the category). */
+  thresholdOverride: number | null;
   stockBase: number;
   avgCost: number;
 }
@@ -97,15 +110,96 @@ export interface StockEntryInput {
   unitName: string;
   factor: number;
   quantity: number;
-  purchaseCost: number;
+  /** Cost per entered unit in F CFA. `null` when unknown: the average cost is left untouched. */
+  purchaseCost: number | null;
   expiryDate: string | null;
   sellerId: string;
   sellerName: string;
+  /** Groups the lines of one delivery note. */
+  deliveryId?: string;
+  supplierId?: string;
 }
 
 export interface StockEntry extends StockEntryInput {
   baseQuantity: number;
   totalCost: number;
+  /** True when the purchase price was not given. */
+  costMissing: boolean;
+}
+
+/** Fills in the purchase price of an entry that was recorded without one. */
+export interface StockCostInput {
+  id: string;
+  createdAt: string;
+  entryId: string;
+  purchaseCost: number;
+  sellerId: string;
+  sellerName: string;
+}
+
+export const ADJUSTMENT_REASONS = [
+  { id: "casse", label: "Casse" },
+  { id: "perte", label: "Perte" },
+  { id: "vol", label: "Vol" },
+  { id: "usage_perso", label: "Usage personnel" },
+  { id: "don", label: "Don" },
+  { id: "correction", label: "Correction" },
+  { id: "comptage", label: "Comptage" },
+] as const;
+
+export type AdjustmentReason = (typeof ADJUSTMENT_REASONS)[number]["id"];
+
+export function reasonLabel(reason: string): string {
+  return ADJUSTMENT_REASONS.find((item) => item.id === reason)?.label ?? reason;
+}
+
+/** A stock removal (loss, theft, gift…) or a correction. The delta is in base units: negative takes stock out. */
+export interface StockAdjustmentInput {
+  id: string;
+  createdAt: string;
+  businessDate: string;
+  productId: string;
+  productName: string;
+  reason: AdjustmentReason;
+  baseDelta: number;
+  /** As entered, for display: always positive. */
+  quantity: number;
+  unitName: string;
+  factor: number;
+  note: string;
+  sellerId: string;
+  sellerName: string;
+  /** Lines of one physical count share this id, with what was expected and counted. */
+  countId?: string;
+  expectedBase?: number;
+  countedBase?: number;
+}
+
+export interface StockAdjustment extends StockAdjustmentInput {
+  /** Value at the average cost of the moment, always positive (what was lost or gained). */
+  cost: number;
+}
+
+/** The end-of-day check: what the till should hold per payment method, what was counted, and which mobile transactions were ticked. */
+export interface DayClosing {
+  id: string;
+  createdAt: string;
+  /** The business day checked, as yyyy-mm-dd. */
+  date: string;
+  expected: Record<string, number>;
+  counted: Record<string, number>;
+  checkedSaleIds: string[];
+  note: string;
+  sellerId: string;
+  sellerName: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone?: string;
+  updatedAt: string;
+  archived: boolean;
 }
 
 export interface SaleLineInput {
@@ -130,6 +224,8 @@ export interface SaleInput {
   sellerId: string;
   sellerName: string;
   paymentMethod: PaymentMethod;
+  /** Mobile money transaction reference, to match against the operator's statement. */
+  paymentRef?: string;
   customerId: string | null;
   customerName: string | null;
   lines: SaleLineInput[];
@@ -177,7 +273,10 @@ export interface AppState {
   sellers: Record<string, Seller>;
   products: Record<string, Product>;
   customers: Record<string, Customer>;
+  suppliers: Record<string, Supplier>;
   stockEntries: Record<string, StockEntry>;
+  adjustments: Record<string, StockAdjustment>;
+  closings: Record<string, DayClosing>;
   sales: Record<string, Sale>;
   repayments: Record<string, Repayment>;
   lots: Record<string, Lot>;

@@ -1,4 +1,4 @@
-import type { ProductInput, SaleInput, StockEntryInput } from "./types";
+import { ADJUSTMENT_REASONS, type ProductInput, type SaleInput, type StockAdjustmentInput, type StockEntryInput } from "./types";
 
 export function validateProduct(input: ProductInput): string | null {
   if (!input.name.trim()) return "Indiquez le nom du produit.";
@@ -15,7 +15,7 @@ export function validateProduct(input: ProductInput): string | null {
       return "Le prix de vente doit être un nombre entier de francs CFA.";
     }
   }
-  if (!Number.isFinite(input.lowStockThreshold) || input.lowStockThreshold < 0) {
+  if (input.lowStockThreshold !== null && (!Number.isFinite(input.lowStockThreshold) || input.lowStockThreshold < 0)) {
     return "Le seuil d'alerte est invalide.";
   }
   return null;
@@ -26,11 +26,21 @@ export function validateStockEntry(input: StockEntryInput): string | null {
   if (!input.supplierName.trim()) return "Indiquez le fournisseur.";
   if (!(input.quantity > 0)) return "La quantité doit être supérieure à zéro.";
   if (!(input.factor > 0)) return "Unité invalide.";
-  if (!Number.isInteger(input.purchaseCost) || input.purchaseCost < 0) {
+  if (input.purchaseCost !== null && (!Number.isInteger(input.purchaseCost) || input.purchaseCost < 0)) {
     return "Le prix d'achat doit être un nombre entier de francs CFA.";
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.businessDate)) return "Date d'entrée invalide.";
   if (input.expiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(input.expiryDate)) return "Date de péremption invalide.";
+  return null;
+}
+
+export function validateAdjustment(input: StockAdjustmentInput): string | null {
+  if (!input.productId) return "Choisissez un produit.";
+  if (!ADJUSTMENT_REASONS.some((reason) => reason.id === input.reason)) return "Choisissez un motif.";
+  if (!Number.isFinite(input.baseDelta) || input.baseDelta === 0) return "La quantité doit être différente de zéro.";
+  if (input.reason !== "correction" && input.reason !== "comptage" && input.baseDelta > 0) return "Une sortie de stock doit retirer des unités.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.businessDate)) return "Date invalide.";
+  if (input.note.length > 200) return "La note est trop longue (200 caractères maximum).";
   return null;
 }
 

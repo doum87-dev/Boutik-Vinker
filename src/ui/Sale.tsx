@@ -3,13 +3,16 @@ import { Link } from "react-router-dom";
 import { Receipt } from "./Receipt";
 import { createId } from "../domain/id";
 import { formatFcfa } from "../domain/money";
-import { aggregateBase, assertEnoughStock, isLowStock, StockError } from "../domain/stock";
-import { formatQty, toBaseQuantity } from "../domain/units";
+import { isMobileMethod } from "../domain/closing";
+import { stockStatus } from "../domain/inventory";
+import { popularity } from "../domain/rotation";
+import { aggregateBase, assertEnoughStock, StockError } from "../domain/stock";
+import { formatQty, formatQtyUnit, toBaseQuantity } from "../domain/units";
 import { CREDIT_METHOD, PAYMENT_METHODS, paymentLabel, type PaymentMethod, type Product, type SaleInput, type SaleLineInput } from "../domain/types";
 import { validateSale } from "../domain/validate";
 import { saveSale } from "../db/repository";
 import { BarcodeScanner } from "./BarcodeScanner";
-import { useCustomers, useProducts } from "./hooks";
+import { useCustomers, useProducts, useSales } from "./hooks";
 import { useSession } from "./session";
 
 interface CartLine {
@@ -24,6 +27,7 @@ export function SalePage() {
   const { seller, settings } = useSession();
   const products = useProducts() ?? [];
   const customers = useCustomers() ?? [];
+  const sales = useSales() ?? [];
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Tous");
   const [cart, setCart] = useState<CartLine[]>(readCart);
@@ -33,6 +37,7 @@ export function SalePage() {
   const [unknownCode, setUnknownCode] = useState<string | null>(null);
   const [method, setMethod] = useState<PaymentMethod>("especes");
   const [customerId, setCustomerId] = useState("");
+  const [paymentRef, setPaymentRef] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ total: number; method: PaymentMethod; sale: SaleInput } | null>(null);
@@ -45,11 +50,18 @@ export function SalePage() {
   const creditEnabled = Boolean(settings?.creditEnabled);
   const methods = creditEnabled ? [...PAYMENT_METHODS, CREDIT_METHOD] : [...PAYMENT_METHODS];
   const categories = ["Tous", ...new Set(products.map((product) => product.category))];
-  const visible = products.filter((product) => {
-    const haystack = normalize(`${product.name} ${product.barcode} ${product.category}`);
-    const matchesQuery = !query.trim() || haystack.includes(normalize(query)) || product.barcode === query.trim();
-    return matchesQuery && (category === "Tous" || product.category === category);
-  });
+  const ranking = useMemo(() => popularity(sales), [sales]);
+  const visible = products
+    .filter((product) => {
+      const haystack = normalize(`${product.name} ${product.barcode} ${product.category}`);
+      const matchesQuery = !query.trim() || haystack.includes(normalize(query)) || product.barcode === query.trim();
+      return matchesQuery && (category === "Tous" || product.category === category);
+    })
+    // The best sellers come first; ties keep the alphabetical order.
+    .sort((a, b) => (ranking.get(b.id) ?? 0) - (ranking.get(a.id) ?? 0) || a.name.localeCompare(b.name, "fr"));
+  const favorites = !query.trim() && category === "Tous"
+    ? products.filter((product) => (ranking.get(product.id) ?? 0) > 0 && product.stockBase > 0).sort((a, b) => (ranking.get(b.id) ?? 0) - (ranking.get(a.id) ?? 0)).slice(0, 6)
+    : [];
 
   const lines = useMemo(() => cart.flatMap((item) => {
     const product = products.find((candidate) => candidate.id === item.productId);
@@ -120,6 +132,7 @@ export function SalePage() {
       sellerId: seller.id,
       sellerName: seller.name,
       paymentMethod: method,
+      ...(isMobileMethod(method) && paymentRef.trim() ? { paymentRef: paymentRef.trim().slice(0, 40) } : {}),
       customerId: method === "credit" ? customerId : null,
       customerName: method === "credit" ? customers.find((customer) => customer.id === customerId)?.name ?? null : null,
       lines: payloadLines,
@@ -133,6 +146,7 @@ export function SalePage() {
     try {
       await saveSale(sale);
       setCart([]);
+      setPaymentRef("");
       setDone({ total: sale.lines.reduce((sum, line) => sum + Math.round(line.quantity * line.unitPrice), 0), method, sale });
       setError(null);
       setOpen(false);
@@ -155,7 +169,7 @@ export function SalePage() {
           <input className="search" type="search" aria-label="Rechercher un produit" placeholder="Nom ou code-barres" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button type="button" className="scan-btn" onClick={() => setScan(true)}>Scanner</button>
         </div>
-        <div className="chips" aria-label="Catégories">
+        <div className="chips chips-wrap" aria-label="Catégories">
           {categories.map((item) => (
             <button key={item} type="button" className={item === category ? "chip on" : "chip"} onClick={() => setCategory(item)}>{item}</button>
           ))}
@@ -166,21 +180,43 @@ export function SalePage() {
             {seller.role === "owner" && <Link to={`/produits/nouveau?code=${encodeURIComponent(unknownCode)}`}>Créer ce produit</Link>}
           </p>
         )}
+        {favorites.length > 0 && (
+          <section aria-label="Meilleures ventes" style={{ marginTop: 10 }}>
+            <p className="kicker">Meilleures ventes</p>
+            <div className="chips chips-wrap" style={{ marginTop: 4 }}>
+              {favorites.map((product) => (
+                <button key={product.id} type="button" className="chip" onClick={() => addProduct(product)}>
+                  {product.name} · {formatFcfa((product.units.find((unit) => unit.factor === 1) ?? product.units[0]).salePrice)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         <div className="product-list" style={{ marginTop: 12 }}>
           {visible.length === 0 && <p className="muted">Aucun produit. {seller.role === "owner" ? <Link to="/produits/nouveau">Ajouter un article</Link> : "Demandez au gérant de remplir le catalogue."}</p>}
           {visible.map((product) => {
             const base = product.units.find((unit) => unit.factor === 1) ?? product.units[0];
             const extra = product.units.filter((unit) => unit.id !== base.id);
+            const state = stockStatus(product);
             return (
               <article key={product.id} className="product-card">
                 <h3>{product.name}</h3>
                 <div className="price">{formatFcfa(base.salePrice)}<div className="muted">/ {base.name}</div></div>
                 <p className="meta">
-                  {formatQty(product.stockBase)} {product.baseUnitName}
-                  {isLowStock(product) && <> · <span className="badge warn">Stock bas</span></>}
-                  {extra.length > 0 && <> · {extra.map((unit) => `${unit.name} ${formatFcfa(unit.salePrice)}`).join(" · ")}</>}
+                  {formatQtyUnit(product.stockBase, product.baseUnitName)}
+                  {state === "out" && <> · <span className="badge danger">Rupture</span></>}
+                  {state === "low" && <> · <span className="badge warn">Stock bas</span></>}
                 </p>
-                <button type="button" aria-label={`Ajouter ${product.name}`} disabled={product.stockBase <= 0} onClick={() => (product.units.length > 1 ? setPicker(product) : addProduct(product))}>
+                {extra.length > 0 && (
+                  <div className="unit-quick" role="group" aria-label={`Autres unités de ${product.name}`}>
+                    {extra.map((unit) => (
+                      <button key={unit.id} type="button" className="chip" disabled={product.stockBase < unit.factor} onClick={() => addProduct(product, unit.id)} aria-label={`Ajouter 1 ${unit.name} de ${product.name}`}>
+                        + {unit.name} · {formatFcfa(unit.salePrice)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button type="button" aria-label={`Ajouter ${product.name}`} disabled={product.stockBase <= 0} onClick={() => addProduct(product)}>
                   {product.stockBase <= 0 ? "Rupture" : "Ajouter"}
                 </button>
               </article>
@@ -195,6 +231,8 @@ export function SalePage() {
         methods={methods}
         customers={customers}
         customerId={customerId}
+        paymentRef={paymentRef}
+        onPaymentRef={setPaymentRef}
         creditEnabled={creditEnabled}
         total={total}
         issue={issue}
@@ -248,6 +286,8 @@ function CartPanel(props: {
   methods: { id: PaymentMethod; label: string }[];
   customers: { id: string; name: string }[];
   customerId: string;
+  paymentRef: string;
+  onPaymentRef: (value: string) => void;
   creditEnabled: boolean;
   total: number;
   issue: string | null;
@@ -299,6 +339,12 @@ function CartPanel(props: {
           </button>
         ))}
       </div>
+      {isMobileMethod(props.method) && (
+        <label className="field">
+          <span>Référence de transaction (facultatif)</span>
+          <input value={props.paymentRef} onChange={(event) => props.onPaymentRef(event.target.value)} maxLength={40} autoComplete="off" autoCapitalize="characters" placeholder="Ex. code reçu par SMS" aria-label="Référence de transaction" />
+        </label>
+      )}
       {props.method === "credit" && (
         props.customers.length === 0 ? (
           <p className="alert">Ajoutez un client dans Crédit avant une vente à crédit.</p>
@@ -332,7 +378,7 @@ function UnitPicker({ product, onClose, onAdd }: { product: Product; onClose: ()
     <div className="modal-back" onClick={onClose}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="unit-title" onClick={(event) => event.stopPropagation()}>
         <h2 id="unit-title">{product.name}</h2>
-        <p className="lede">En stock : {formatQty(product.stockBase)} {product.baseUnitName}</p>
+        <p className="lede">En stock : {formatQtyUnit(product.stockBase, product.baseUnitName)}</p>
         <div className="seller-pick">
           {product.units.map((candidate) => (
             <button key={candidate.id} type="button" className={candidate.id === unitId ? "choice on" : "choice"} onClick={() => setUnitId(candidate.id)}>

@@ -597,3 +597,23 @@ button:focus-visible, a:focus-visible {
   background: rgba(255, 255, 255, 0.92); border-color: transparent;
 }
 .torch-btn[aria-pressed="true"] { background: var(--primary); color: #fff; }
+
+/* Chips on several lines (no hidden horizontal scroll) */
+.chips-wrap { flex-wrap: wrap; overflow: visible; }
+.unit-quick { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.unit-quick .chip { min-height: 32px; font-size: 12px; }
+
+/* Reports: print as PDF */
+.print-only { display: none; }
+.report-head { margin-bottom: 8px; }
+@page report { size: A4; margin: 12mm; }
+@media print {
+  .no-print { display: none !important; }
+  body.printing-report * { visibility: hidden; }
+  body.printing-report .report-sheet,
+  body.printing-report .report-sheet * { visibility: visible; }
+  body.printing-report .report-sheet { position: absolute; left: 0; top: 0; width: 100%; page: report; font-size: 11pt; }
+  body.printing-report .report-sheet .print-only { display: block; }
+  body.printing-report .report-sheet .card { break-inside: avoid; border-color: #999; }
+  body.printing-report .report-sheet .line { break-inside: avoid; }
+}
