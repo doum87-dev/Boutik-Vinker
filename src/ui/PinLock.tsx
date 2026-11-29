@@ -84,6 +84,7 @@ export function PinLock({ sellers, storeName, logo, onEnter }: { sellers: Seller
           <button type="button" onClick={() => setPin((value) => value.slice(0, -1))}>⌫</button>
         </div>
         <InstallBanner />
+        <p className="muted" style={{ fontSize: 11, marginTop: 12 }}>Version {__APP_BUILD__}</p>
       </div>
     </main>
   );

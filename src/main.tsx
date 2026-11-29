@@ -8,11 +8,13 @@ import "@fontsource/sora/700.css";
 import "@fontsource/sora/800.css";
 import { rebuildProjections } from "./db/repository";
 import { captureServerFromLocation } from "./sync/config";
+import { isIosBrowser, isStandalone } from "./sync/installFirst";
 import { enrollPendingInvite } from "./sync/enrollment";
 import App from "./App";
 import "./styles.css";
 
-captureServerFromLocation();
+// iPhone, not yet installed: the address keeps the invitation so the home-screen icon inherits it.
+captureServerFromLocation(isIosBrowser() && !isStandalone());
 // Empêche le navigateur d'effacer les ventes locales quand l'espace manque.
 void navigator.storage?.persist?.().catch(() => false);
 if (import.meta.env.PROD) {

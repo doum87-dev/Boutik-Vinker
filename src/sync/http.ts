@@ -31,11 +31,11 @@ export function createHttpBackend(baseUrl: string, key: string): SyncBackend {
   };
 }
 
-export function enroll(baseUrl: string, code: string, name: string): Promise<{ key: string; role: DeviceRole }> {
+export function enroll(baseUrl: string, code: string, name: string): Promise<{ key: string; role: DeviceRole; shopName?: string }> {
   return call(baseUrl, "/enroll", { code, name });
 }
 
-export function createInvite(baseUrl: string, key: string, role: DeviceRole): Promise<{ code: string; expiresAt: string }> {
+export function createInvite(baseUrl: string, key: string, role: DeviceRole): Promise<{ code: string; expiresAt: string; appUrl?: string; serverUrl?: string }> {
   return call(baseUrl, "/invite", { key, role });
 }
 

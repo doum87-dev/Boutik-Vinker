@@ -2,8 +2,12 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// Build stamp (month-day hour-minute, UTC) shown on the entry screens to tell which version a phone runs.
+const BUILD = new Date().toISOString().slice(5, 16).replace(/[-:T]/g, "");
+
 export default defineConfig({
   base: "./",
+  define: { __APP_BUILD__: JSON.stringify(BUILD) },
   plugins: [
     react(),
     VitePWA({

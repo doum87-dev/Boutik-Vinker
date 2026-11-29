@@ -6,12 +6,34 @@ import { saveSeller } from "../db/repository";
 import { useSellers } from "./hooks";
 import { useSession } from "./session";
 
+/** A random 4-digit PIN that is not trivial (no repeated or sequential digits). */
+function newPin(): string {
+  for (;;) {
+    const value = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
+    const digits = [...value].map(Number);
+    const repeated = new Set(digits).size === 1;
+    const sequential = digits.every((d, i) => i === 0 || d - digits[i - 1] === 1) || digits.every((d, i) => i === 0 || digits[i - 1] - d === 1);
+    if (!repeated && !sequential && !validatePin(value)) return value;
+  }
+}
+import { useSync } from "./sync-context";
+import { formatDateTimeFr } from "../domain/dates";
+import { getDeviceRole, isConnected } from "../sync/config";
+import { createTillLink, LOCAL_LINK_WARNING, whatsappUrl } from "../sync/inviteLink";
+
 export function SellersPage() {
   const { seller } = useSession();
   const sellers = useSellers() ?? [];
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
+  const [role, setRole] = useState<Seller["role"]>("seller");
   const [error, setError] = useState<string | null>(null);
+  const sync = useSync();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [shown, setShown] = useState<{ sellerId: string; name: string; pin: string; owner: boolean; link: string; local: boolean; expiresAt: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const canInvite = isConnected() && getDeviceRole() === "owner";
   if (seller.role !== "owner") return <p>Réservé au gérant.</p>;
 
   async function add(event: React.FormEvent) {
@@ -25,7 +47,7 @@ export function SellersPage() {
       id: createId(),
       name: name.trim(),
       pin,
-      role: "seller",
+      role,
       active: true,
       updatedAt: new Date().toISOString(),
     };
@@ -34,8 +56,49 @@ export function SellersPage() {
       setName("");
       setPin("");
       setError(null);
+      setRole("seller");
+      if (canInvite) await makeLink(next, pin);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Vendeur non enregistré.");
+    }
+  }
+
+  async function makeLink(target: Seller, knownPin = "") {
+    setBusyId(target.id);
+    setError(null);
+    try {
+      await sync.sync(true); // the seller must reach the server before the till arrives
+      const created = await createTillLink(target.id, target.role === "owner" ? "owner" : "till");
+      setShown({ sellerId: target.id, name: target.name, pin: knownPin, owner: target.role === "owner", ...created });
+      setCopied(false);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Lien impossible à créer.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function reset(target: Seller) {
+    if (!window.confirm(`Réinitialiser l'accès de « ${target.name} » ? Un nouveau code PIN est créé (l'ancien ne marche plus)${canInvite ? " et un nouveau lien est généré" : ""}.`)) return;
+    const fresh = newPin();
+    try {
+      await saveSeller({ ...target, pin: fresh, active: true, updatedAt: new Date().toISOString() });
+      setError(null);
+      setNotice(null);
+      if (canInvite) await makeLink({ ...target, pin: fresh, active: true }, fresh);
+      else setNotice(`Nouveau code PIN de ${target.name} : ${fresh}. Communiquez-le lui.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Réinitialisation impossible.");
+    }
+  }
+
+  async function copy() {
+    if (!shown) return;
+    try {
+      await navigator.clipboard.writeText(shown.link);
+      setCopied(true);
+    } catch {
+      setError("Copie impossible : sélectionnez le lien à la main.");
     }
   }
 
@@ -59,19 +122,50 @@ export function SellersPage() {
       </div>
       <form className="card" onSubmit={(event) => void add(event)}>
         <div className="form-grid two">
+          <label className="field"><span>Rôle</span>
+            <select value={role} onChange={(event) => setRole(event.target.value as Seller["role"])}>
+              <option value="seller">Vendeur (caisse)</option>
+              <option value="owner">Gérant (accès complet)</option>
+            </select>
+          </label>
           <label className="field"><span>Nom</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
           <label className="field"><span>Code PIN</span><input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" required /></label>
         </div>
         {error && <p className="alert">{error}</p>}
-        <button className="primary" type="submit">Ajouter un vendeur</button>
+        <button className="primary" type="submit">{canInvite ? "Ajouter et créer son lien" : role === "owner" ? "Ajouter un gérant" : "Ajouter un vendeur"}</button>
+        {!canInvite && <p className="muted">Pour envoyer un lien d'installation, connectez d'abord cet appareil au serveur (Réglages).</p>}
       </form>
+      {shown && (
+        <section className="card" style={{ marginTop: 12 }} aria-label="Lien d'installation">
+          <h3>Accès prêt pour {shown.name}</h3>
+          <p className="lede">
+            Envoyez-lui ce lien : il installe {shown.owner ? "l'application gérant" : "la caisse"} et ouvre directement son clavier PIN.{" "}
+            {shown.pin ? `Dites-lui seulement son code PIN (${shown.pin}).` : "Donnez-lui son code PIN à part."}{" "}
+            Valable jusqu'à {formatDateTimeFr(shown.expiresAt)}, une seule fois.
+          </p>
+          {shown.local && <p className="alert" role="alert">{LOCAL_LINK_WARNING}</p>}
+          <input readOnly value={shown.link} onFocus={(event) => event.target.select()} aria-label="Lien d'installation" style={{ width: "100%" }} />
+          <div className="actions" style={{ marginTop: 8 }}>
+            <a className="primary" href={whatsappUrl(shown.name, shown.link, shown.owner)} target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a>
+            <button type="button" className="ghost" onClick={() => void copy()}>{copied ? "Lien copié" : "Copier le lien"}</button>
+            <button type="button" className="text-btn" onClick={() => setShown(null)}>Fermer</button>
+          </div>
+        </section>
+      )}
+      {notice && <p className="ok-note" role="status" style={{ marginTop: 12 }}>{notice}</p>}
       <div className="product-list" style={{ marginTop: 12 }}>
         {sellers.map((item) => (
           <article key={item.id} className="product-card">
             <h3>{item.name}</h3>
             <span className="badge">{item.role === "owner" ? "Gérant" : "Vendeur"}</span>
             <p className="meta">{item.active ? "Actif" : "Inactif"}</p>
-            <button type="button" onClick={() => void toggle(item)}>{item.active ? "Désactiver" : "Réactiver"}</button>
+            <div className="actions" style={{ gridColumn: "1 / -1" }}>
+              {canInvite && item.active && item.id !== seller.id && (
+                <button type="button" className="primary" disabled={busyId === item.id} onClick={() => void makeLink(item)}>{busyId === item.id ? "Création…" : "Lien d'installation"}</button>
+              )}
+              {item.id !== seller.id && <button type="button" className="ghost" onClick={() => void reset(item)}>Réinitialiser</button>}
+              <button type="button" className="ghost" onClick={() => void toggle(item)}>{item.active ? "Désactiver" : "Réactiver"}</button>
+            </div>
           </article>
         ))}
       </div>

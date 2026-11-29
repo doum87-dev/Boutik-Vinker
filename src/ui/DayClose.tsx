@@ -99,6 +99,28 @@ export function DayClosePage() {
     return sum + (gap === null || Number.isNaN(gap) ? 0 : gap);
   }, 0);
 
+  const daySales = sales.filter((sale) => sale.createdAt.slice(0, 10) === date);
+  const creditTotal = daySales.filter((sale) => sale.paymentMethod === "credit").reduce((sum, sale) => sum + sale.total, 0);
+  const takenTotal = totals.methods.reduce((sum, method) => sum + method.expected, 0);
+  const countedCount = active.filter((method) => countedNumber(method.method) !== null).length;
+  const hasGap = active.some((method) => {
+    const gap = closingGap(method.expected, countedNumber(method.method));
+    return gap !== null && !Number.isNaN(gap) && gap !== 0;
+  });
+  const needsNote = hasGap && !note.trim();
+
+  function shareSummary() {
+    const lines = active.map((method) => {
+      const label = PAYMENT_METHODS.find((item) => item.id === method.method)?.label ?? method.method;
+      const value = countedNumber(method.method);
+      const gap = closingGap(method.expected, value);
+      const status = gap === null || Number.isNaN(gap) ? "non compté" : gap === 0 ? "conforme" : gap < 0 ? `manque ${formatFcfa(-gap)}` : `excédent ${formatFcfa(gap)}`;
+      return `• ${label} : attendu ${formatFcfa(method.expected)}, compté ${value === null || Number.isNaN(value) ? "—" : formatFcfa(value)} (${status})`;
+    });
+    const text = [`Pointage du ${formatDateFr(date)} · ${seller.name}`, `Encaissé : ${formatFcfa(takenTotal)} · ${daySales.length} vente${daySales.length > 1 ? "s" : ""}`, ...lines, note.trim() ? `Note : ${note.trim()}` : ""].filter(Boolean).join("\n");
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -107,7 +129,7 @@ export function DayClosePage() {
         </div>
         <Link to="/plus">Retour</Link>
       </div>
-      <div className="actions" style={{ marginBottom: 8 }}>
+      <div className="actions" style={{ marginBottom: 8, alignItems: "flex-end" }}>
         <label className="field" style={{ margin: 0 }}>
           <span>Journée</span>
           <input type="date" value={date} max={abidjanDateISO()} onChange={(event) => changeDate(event.target.value || abidjanDateISO())} />
@@ -121,8 +143,28 @@ export function DayClosePage() {
 
       {active.length === 0 && <p className="muted">Aucun encaissement le {formatDateFr(date)}.</p>}
       {active.length > 0 && (
-        <section className="card" aria-label="Montants par moyen de paiement">
-          <h3>Montants du {formatDateFr(date)}</h3>
+        <section className="card" aria-label="Résumé de la journée">
+          <h3>Résumé du {formatDateFr(date)}</h3>
+          <div className="line" style={{ gridTemplateColumns: "1fr auto" }}>
+            <span>Encaissé</span>
+            <strong className="money">{formatFcfa(takenTotal)}</strong>
+          </div>
+          <div className="line" style={{ gridTemplateColumns: "1fr auto" }}>
+            <span>Ventes</span>
+            <strong>{daySales.length}</strong>
+          </div>
+          {creditTotal > 0 && (
+            <div className="line" style={{ gridTemplateColumns: "1fr auto" }}>
+              <span>Vendu à crédit (non encaissé)</span>
+              <strong>{formatFcfa(creditTotal)}</strong>
+            </div>
+          )}
+          <p className="muted" aria-live="polite">{countedCount}/{active.length} moyen{active.length > 1 ? "s" : ""} de paiement compté{countedCount > 1 ? "s" : ""}</p>
+        </section>
+      )}
+      {active.length > 0 && (
+        <section className="card" style={{ marginTop: 12 }} aria-label="Montants par moyen de paiement">
+          <h3>Comptez et saisissez</h3>
           {active.map((method) => {
             const label = PAYMENT_METHODS.find((item) => item.id === method.method)?.label ?? method.method;
             const gap = closingGap(method.expected, countedNumber(method.method));
@@ -137,14 +179,17 @@ export function DayClosePage() {
                     </div>
                   )}
                 </div>
-                <input
-                  aria-label={`Montant constaté en ${label}`}
-                  value={counted[method.method] ?? ""}
-                  onChange={(event) => setCounted((current) => ({ ...current, [method.method]: event.target.value }))}
-                  inputMode="numeric"
-                  placeholder={method.method === "especes" ? "Espèces comptées" : "Montant reçu"}
-                  style={{ width: 130, minHeight: 36 }}
-                />
+                <div style={{ display: "grid", gap: 4, justifyItems: "end" }}>
+                  <input
+                    aria-label={`Montant constaté en ${label}`}
+                    value={counted[method.method] ?? ""}
+                    onChange={(event) => setCounted((current) => ({ ...current, [method.method]: event.target.value }))}
+                    inputMode="numeric"
+                    placeholder={method.method === "especes" ? "Espèces comptées" : "Montant reçu"}
+                    style={{ width: 130, minHeight: 36 }}
+                  />
+                  <button type="button" className="text-btn" onClick={() => setCounted((current) => ({ ...current, [method.method]: String(method.expected) }))}>Montant exact</button>
+                </div>
               </div>
             );
           })}
@@ -156,6 +201,9 @@ export function DayClosePage() {
         <section className="card" style={{ marginTop: 12 }} aria-label="Transactions mobile money">
           <h3>Transactions mobile money · {checked.size}/{totals.mobileSales.length} pointées</h3>
           <p className="muted">Cochez chaque transaction retrouvée sur le relevé de l'opérateur.</p>
+          <button type="button" className="text-btn" onClick={() => setChecked(checked.size === totals.mobileSales.length ? new Set() : new Set(totals.mobileSales.map((sale) => sale.id)))}>
+            {checked.size === totals.mobileSales.length ? "Tout décocher" : "Tout pointer"}
+          </button>
           {totals.mobileSales.map((sale) => {
             const label = PAYMENT_METHODS.find((item) => item.id === sale.paymentMethod)?.label ?? sale.paymentMethod;
             return (
@@ -179,10 +227,12 @@ export function DayClosePage() {
             <span>Note (facultatif)</span>
             <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={200} placeholder="Ex. 500 F rendus en trop au client" />
           </label>
+          {needsNote && <p className="muted" role="status">Il y a un écart : ajoutez une note pour l'expliquer (conseillé).</p>}
           {error && <p className="alert" role="alert">{error}</p>}
-          {saved && <p className="ok-note" role="status">Pointage enregistré.</p>}
+          {saved && <p className="ok-note" role="status">Pointage enregistré{hasGap ? `, avec un écart de ${formatFcfa(gapTotal)}` : ", tout est conforme"}.</p>}
           <div className="actions">
-            <button type="button" className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Enregistrement…" : "Enregistrer le pointage"}</button>
+            <button type="button" className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Enregistrement…" : saved ? "Enregistrer à nouveau" : "Enregistrer le pointage"}</button>
+            {saved && <button type="button" className="ghost" onClick={shareSummary}>Envoyer le résumé (WhatsApp)</button>}
           </div>
         </>
       )}

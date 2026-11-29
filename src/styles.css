@@ -598,6 +598,19 @@ button:focus-visible, a:focus-visible {
 }
 .torch-btn[aria-pressed="true"] { background: var(--primary); color: #fff; }
 
+/* Mobile polish */
+html { -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior-y: none; }
+a, button, summary, label, .chip { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (max-width: 899px) {
+  /* iPhone Safari zooms into any field smaller than 16px: keep them at 16px so the page never jumps. */
+  input, select, textarea { font-size: 16px; }
+  /* The last product stays reachable above the floating cart button. */
+  .sale-layout { padding-bottom: 56px; }
+  /* An odd last card fills the row instead of leaving a hole. */
+  .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
 /* Chips on several lines (no hidden horizontal scroll) */
 .chips-wrap { flex-wrap: wrap; overflow: visible; }
 .unit-quick { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }

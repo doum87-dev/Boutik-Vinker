@@ -6,6 +6,7 @@ const AUTH_KEY = "boutik-vinker-device-key";
 const ROLE_KEY = "boutik-vinker-device-role";
 const INVITE_KEY = "boutik-vinker-invite";
 const SELLER_HINT_KEY = "boutik-vinker-seller-hint";
+const SHOP_NAME_KEY = "boutik-vinker-shop-name";
 
 const memory = new Map<string, string>();
 
@@ -91,6 +92,16 @@ export function setSellerHint(id: string): void {
   else store().removeItem(SELLER_HINT_KEY);
 }
 
+/** The shop name the server gave at enrolment, to prefill a brand-new shop. */
+export function getShopName(): string {
+  return store().getItem(SHOP_NAME_KEY) ?? "";
+}
+
+export function setShopName(name: string): void {
+  if (name) store().setItem(SHOP_NAME_KEY, name);
+  else store().removeItem(SHOP_NAME_KEY);
+}
+
 /** Forgets the connection (not the shop data on this device). */
 export function disconnect(): void {
   setDeviceKey("");
@@ -107,23 +118,27 @@ export function deviceLabel(): string {
 }
 
 /** Extracts the server and the code from a pasted invitation link (or a bare code). */
-export function parseInviteLink(raw: string): { server: string; code: string } {
+export function parseInviteLink(raw: string): { server: string; code: string; seller: string } {
   const text = raw.trim();
   const match = text.match(/https?:\/\/\S+/i);
-  if (!match) return { server: "", code: text };
+  if (!match) return { server: "", code: text, seller: "" };
   try {
     const url = new URL(match[0]);
     const hashQuery = url.hash.includes("?") ? url.hash.slice(url.hash.indexOf("?") + 1) : "";
     const params = [url.searchParams, new URLSearchParams(hashQuery)];
     const read = (name: string) => params.map((item) => item.get(name)).find(Boolean) ?? "";
-    return { server: normalizeServerUrl(read("serveur")), code: read("invite") };
+    return { server: normalizeServerUrl(read("serveur")), code: read("invite"), seller: read("vendeur") };
   } catch {
-    return { server: "", code: "" };
+    return { server: "", code: "", seller: "" };
   }
 }
 
 /** Reads ?serveur= and ?invite= from the opened link, keeps them, and removes them from the address bar. */
-export function captureServerFromLocation(): void {
+/**
+ * `keepUrl` leaves the parameters in the address bar: on iPhone, "Sur l'écran d'accueil" remembers
+ * the page address, so the installed app opens with the invitation and joins by itself.
+ */
+export function captureServerFromLocation(keepUrl = false): void {
   if (typeof window === "undefined") return;
   const hashQuery = window.location.hash.includes("?") ? window.location.hash.slice(window.location.hash.indexOf("?") + 1) : "";
   const params = [new URLSearchParams(window.location.search), new URLSearchParams(hashQuery)];
@@ -139,6 +154,7 @@ export function captureServerFromLocation(): void {
     setServerUrl(server);
   }
   if (invite) setPendingInvite(invite);
+  if (keepUrl) return;
   const hash = window.location.hash.split("?")[0];
   window.history.replaceState(null, "", window.location.pathname + hash);
 }

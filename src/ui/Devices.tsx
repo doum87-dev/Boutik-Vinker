@@ -4,6 +4,7 @@ import { createId } from "../domain/id";
 import { validatePin } from "../domain/validate";
 import { formatDateTimeFr } from "../domain/dates";
 import { deviceLabel, disconnect, getDeviceKey, getDeviceRole, getServerUrl, isConnected, parseInviteLink, setDeviceKey, setDeviceRole, setServerUrl, type DeviceRole } from "../sync/config";
+import { buildInviteLink, LOCAL_LINK_WARNING } from "../sync/inviteLink";
 import { createInvite, enroll, listDevices, revokeDevice, type DeviceInfo } from "../sync/http";
 import { useSync } from "./sync-context";
 
@@ -24,7 +25,7 @@ export function Devices() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviteRole, setInviteRole] = useState<DeviceRole>("till");
-  const [invite, setInvite] = useState<{ code: string; expiresAt: string; link: string; who: string; pin: string } | null>(null);
+  const [invite, setInvite] = useState<{ code: string; expiresAt: string; link: string; local: boolean; who: string; pin: string } | null>(null);
   const [sellerName, setSellerName] = useState("");
   const [sellerPin, setSellerPin] = useState("");
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
@@ -88,9 +89,8 @@ export function Devices() {
         await sync.sync(true);
       }
       const created = await createInvite(getServerUrl(), getDeviceKey(), inviteRole);
-      const hint = sellerId ? `&vendeur=${sellerId}` : "";
-      const link = `${window.location.origin}${window.location.pathname}?serveur=${encodeURIComponent(getServerUrl())}&invite=${created.code}${hint}`;
-      setInvite({ ...created, link, who: inviteRole === "till" ? sellerName.trim() : "", pin: inviteRole === "till" ? sellerPin : "" });
+      const { link, local } = buildInviteLink(created, sellerId || undefined);
+      setInvite({ code: created.code, expiresAt: created.expiresAt, link, local, who: inviteRole === "till" ? sellerName.trim() : "", pin: inviteRole === "till" ? sellerPin : "" });
       setSellerName("");
       setSellerPin("");
       setCopied(false);
@@ -178,6 +178,7 @@ export function Devices() {
                 {invite.who ? `Accès prêt pour ${invite.who}. Envoyez-lui ce lien : il installe et ouvre la caisse. Dites-lui seulement son code PIN (${invite.pin}).` : "Envoyez ce lien à l'autre appareil et ouvrez-le : tout est rempli automatiquement."}
                 {" "}Valable jusqu'à {formatDateTimeFr(invite.expiresAt)}, une seule fois.
               </p>
+              {invite.local && <p className="alert" role="alert">{LOCAL_LINK_WARNING}</p>}
               <input readOnly value={invite.link} onFocus={(event) => event.target.select()} aria-label="Lien d'invitation" />
               <div className="actions" style={{ marginTop: 8 }}>
                 <button type="button" className="primary" onClick={() => void shareLink()}>Envoyer par WhatsApp</button>
