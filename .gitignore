@@ -15,3 +15,6 @@ blob-report
 !.env.example
 
 server/public.json
+
+# sauvegardes de la base (données des boutiques)
+backups/

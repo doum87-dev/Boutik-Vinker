@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import pg from "pg";
 import { authenticate, canPush, createInvite, type Device, enrollDevice, ensureAuthSchema, FailureLimiter, listDevices, revokeDevice } from "./auth.ts";
 import { adminAction, checkAdminKey } from "./admin.ts";
+import { startBackupScheduler } from "./backupJob.ts";
 import { AdminError } from "./errors.ts";
 import { recordError, recordRequest } from "./metrics.ts";
 import { publicUrls } from "./publicUrls.ts";
@@ -173,6 +174,8 @@ const server = createServer(async (req, res) => {
     return send(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
   }
 });
+
+startBackupScheduler(DATABASE_URL);
 
 server.listen(PORT, () => {
   console.log(`Boutik-Vinker sync : http://localhost:${PORT} (appareils inscrits par code d'invitation)`);

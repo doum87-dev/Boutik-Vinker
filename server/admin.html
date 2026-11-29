@@ -133,6 +133,10 @@
     <section id="v-server" hidden>
       <div class="kpis" id="srvKpis"></div>
       <div class="card"><h2>Trafic depuis le démarrage</h2><div id="traffic"></div></div>
+      <div class="card">
+        <div class="spread"><h2>Sauvegardes</h2><button type="button" class="small primary" id="backupNow">Sauvegarder maintenant</button></div>
+        <div id="backupInfo"></div>
+      </div>
       <div class="card"><h2>Base de données</h2><div id="dbInfo"></div></div>
       <div class="card"><h2>Dernières erreurs</h2><div id="srvErrors"></div></div>
     </section>
@@ -222,7 +226,7 @@
     { id: "journal", label: "Journal", group: "Gestion" },
     { id: "settings", label: "Réglages", group: "Gestion" }
   ];
-  var state = { view: "overview", data: null, openId: null, detail: null, tab: "users", users: [], devices: [], invites: [], audit: [], health: null };
+  var state = { view: "overview", data: null, openId: null, detail: null, tab: "users", users: [], devices: [], invites: [], audit: [], health: null, backups: null };
   try { key = sessionStorage.getItem("bv-admin-key") || ""; } catch (e) {}
 
   // ---- helpers ----
@@ -335,7 +339,7 @@
     $("alertsBox").hidden = !d.alerts.length; $("noAlerts").hidden = d.alerts.length > 0;
     d.alerts.forEach(function (a) {
       var item = el("div", { class: "alert-item" }, [el("span", { class: "dot " + (a.level === "warn" ? "warn" : "") }), el("span", {}, [el("b", { text: a.shopName }), el("span", { text: " · " + a.text })])]);
-      item.onclick = function () { state.openId = a.shopId; state.detail = null; state.tab = "users"; location.hash = "#/shops"; };
+      item.onclick = function () { if (!a.shopId) { location.hash = "#/server"; return; } state.openId = a.shopId; state.detail = null; state.tab = "users"; location.hash = "#/shops"; };
       alerts.appendChild(item);
     });
     drawChart(d.activity);
@@ -377,8 +381,18 @@
 
   // ---- monitoring: server ----
   function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + " j " + h + " h" : h ? h + " h " + m + " min" : m + " min"; }
+  function size(bytes) { return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + " Ko" : Math.round(bytes / 104857.6) / 10 + " Mo"; }
+  function renderBackups() {
+    var b = state.backups, box = clear($("backupInfo")); if (!b) return;
+    var last = b.files[0];
+    box.appendChild(el("p", { class: "muted", text: (b.auto ? "Sauvegarde automatique chaque jour. " : "Sauvegarde automatique désactivée. ") + (last ? "Dernière : " + ago(last.at) + " (" + size(last.sizeBytes) + ")." : "Aucune sauvegarde pour l'instant.") + (b.running ? " En cours…" : "") }));
+    if (b.lastError) box.appendChild(el("p", { class: "msg err", text: "Dernière tentative en échec : " + b.lastError }));
+    b.files.slice(0, 7).forEach(function (f) { box.appendChild(el("div", { class: "item" }, [el("span", { text: f.name }), el("span", { class: "muted", text: size(f.sizeBytes) + " · " + when(f.at) })])); });
+    box.appendChild(el("p", { class: "muted", text: "Dossier : " + b.dir + ". Pour restaurer, voir le README (pg_restore)." }));
+  }
   function renderServer() {
     var h = state.health; if (!h) return;
+    renderBackups();
     var box = clear($("srvKpis")), lat = h.database.latencyMs;
     [["Base de données", lat + " ms", lat < 100 ? "good" : lat < 500 ? "" : "bad"], ["Démarré depuis", dur(h.server.uptimeSec), ""], ["Mémoire", h.server.memoryMb + " Mo", ""], ["Taille de la base", h.database.sizeMb + " Mo", ""], ["Erreurs serveur", h.traffic.classes.server, h.traffic.classes.server ? "bad" : "good"]].forEach(function (k) {
       box.appendChild(el("div", { class: "kpi " + k[2] }, [el("b", { text: String(k[1]) }), el("span", { text: k[0] })]));
@@ -581,7 +595,7 @@
     var v = state.view;
     if (v === "overview") return load();
     if (v === "shops") return load().then(function () { if (state.openId) return loadDetail(); });
-    if (v === "server") return api({ action: "health" }).then(function (d) { state.health = d; renderServer(); });
+    if (v === "server") return Promise.all([api({ action: "health" }), api({ action: "backups" })]).then(function (r) { state.health = r[0]; state.backups = r[1].backups; renderServer(); });
     return load().then(function () {
       if (v === "users") return loadUsers();
       if (v === "devices") return loadDevices();
@@ -650,6 +664,9 @@
   ["uSearch", "uShop", "uRole", "uState"].forEach(function (id) { $(id).addEventListener("input", renderUsers); });
   ["dSearch", "dShop", "dState"].forEach(function (id) { $(id).addEventListener("input", renderDevices); });
   ["jSearch", "jShop"].forEach(function (id) { $(id).addEventListener("input", renderJournal); });
+  $("backupNow").onclick = function () {
+    guard(api({ action: "backupNow" }).then(function (d) { state.backups = d.backups; renderBackups(); note("Sauvegarde terminée.", "ok"); return load(); }), $("backupNow"));
+  };
   $("refresh").onclick = function () { guard(loadView(), $("refresh")); };
   $("logoutBtn").onclick = logout;
 

@@ -4,6 +4,8 @@ import { writeFileSync } from "node:fs";
 import type pg from "pg";
 import { createInvite, listDevices, revokeDevice } from "./auth.ts";
 import { pushOperations } from "./journal.ts";
+import { backupDir, backupAlerts, listBackups, hoursSince } from "./backup.ts";
+import { backupState, latestBackup, triggerBackup } from "./backupJob.ts";
 import { fillDays, metricsSnapshot } from "./metrics.ts";
 import { PUBLIC_FILE, publicUrls } from "./publicUrls.ts";
 import { createShop } from "./shops.ts";
@@ -156,7 +158,7 @@ async function overview(pool: pg.Pool): Promise<Record<string, unknown>> {
       sellerAccounts: mine.filter((seller) => seller.role === "seller").length,
     };
   });
-  const alerts = computeAlerts(shops);
+  const alerts = [...backupAlerts(latestBackup()?.at ?? null, backupState.lastError), ...computeAlerts(shops)].sort((a, b) => (a.level === b.level ? 0 : a.level === "warn" ? -1 : 1));
   const totals = {
     shops: shops.length,
     shopsOnline: shops.filter((shop) => shop.online > 0).length,
@@ -176,6 +178,21 @@ async function activity(pool: pg.Pool): Promise<Array<{ day: string; sales: numb
      FROM operations WHERE received_at > now() - interval '15 days' GROUP BY 1`,
   );
   return fillDays(rows.rows.map((row) => ({ day: row.day, sales: Number(row.sales), ops: Number(row.ops) })), new Date().toISOString().slice(0, 10), 14);
+}
+
+function backupInfo(): Record<string, unknown> {
+  const files = listBackups();
+  const last = files[0] ?? null;
+  return {
+    backups: {
+      dir: backupDir(),
+      auto: process.env.BACKUP_AUTO !== "0",
+      running: backupState.running,
+      lastError: backupState.lastError,
+      ageHours: last ? Math.round((hoursSince(last.at) ?? 0) * 10) / 10 : null,
+      files: files.slice(0, 30),
+    },
+  };
 }
 
 async function health(pool: pg.Pool): Promise<Record<string, unknown>> {
@@ -355,6 +372,18 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
 
     case "health":
       return await health(pool);
+
+    case "backups":
+      return backupInfo();
+
+    case "backupNow": {
+      const url = process.env.DATABASE_URL;
+      if (!url) throw new AdminError("DATABASE_URL manquant.");
+      const result = await triggerBackup(url);
+      if (!result.ok) throw new AdminError(result.error);
+      await audit(pool, "Sauvegarde manuelle", null, `${result.file.name} · ${Math.round(result.file.sizeBytes / 1024)} Ko`);
+      return backupInfo();
+    }
 
     case "getPublic":
       return { public: publicUrls() };
