@@ -35,6 +35,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2,ico,webmanifest}"],
         navigateFallback: "index.html",
+        // Same domain as the sync server: opening /admin must reach the console, not the app shell.
+        navigateFallbackDenylist: [/^\/admin/],
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },

@@ -1,0 +1,30 @@
+# Un seul domaine pour l'application ET le serveur de synchronisation.
+# Caddy obtient et renouvelle tout seul le certificat HTTPS (Let's Encrypt) :
+# le domaine doit pointer vers l'adresse IP du serveur, et les ports 80 et 443 doivent être ouverts.
+#
+# IMPORTANT : la liste des chemins de l'API ci-dessous doit rester celle de server/index.ts
+# (un test vérifie qu'elles correspondent).
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	@api path /enroll /sync /invite /devices /admin /admin/*
+	handle @api {
+		reverse_proxy server:8787
+	}
+
+	handle {
+		root * /srv
+		# Ces fichiers ne doivent jamais rester en cache : ils portent la version de l'application.
+		@fresh path / /index.html /sw.js /registerSW.js /manifest.webmanifest
+		header @fresh Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

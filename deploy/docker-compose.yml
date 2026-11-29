@@ -1,0 +1,94 @@
+# Boutik-Vinker sur un seul serveur : base PostgreSQL, serveur de synchronisation, application en HTTPS.
+# Lancer depuis ce dossier :  docker compose up -d --build
+# La configuration est lue dans deploy/.env (modèle : .env.example).
+name: boutik-vinker
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: boutik
+      POSTGRES_DB: boutik_vinker
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant dans deploy/.env}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U boutik -d boutik_vinker"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Aucun port publié : la base n'est joignable que par le serveur, à l'intérieur de ce réseau.
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://boutik:${DB_PASSWORD}@db:5432/boutik_vinker
+      ADMIN_KEY: ${ADMIN_KEY:?ADMIN_KEY manquant dans deploy/.env}
+      # Adresses utilisées dans les liens d'invitation (modifiables ensuite dans la console, Réglages).
+      APP_URL: https://${DOMAIN:?DOMAIN manquant dans deploy/.env}
+      PUBLIC_SERVER_URL: https://${DOMAIN}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      CALLMEBOT_PHONE: ${CALLMEBOT_PHONE:-}
+      CALLMEBOT_APIKEY: ${CALLMEBOT_APIKEY:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:-}
+      ALERT_QUIET_FROM: ${ALERT_QUIET_FROM:-}
+      ALERT_QUIET_TO: ${ALERT_QUIET_TO:-}
+    volumes:
+      - backups:/backups
+      - appdata:/data
+    # Pas de port publié non plus : seul Caddy lui parle.
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data # certificats HTTPS : à garder, sinon ils sont redemandés (limites de Let's Encrypt)
+      - caddy_config:/config
+
+  # Envoi des sauvegardes vers un bucket S3 (hors du serveur). Activé avec :
+  #   docker compose --profile s3 up -d
+  # Les droits viennent du rôle IAM de l'instance : aucune clé à stocker (voir AWS.md).
+  backup-sync:
+    profiles: ["s3"]
+    image: amazon/aws-cli:latest
+    restart: unless-stopped
+    network_mode: host # accès direct aux droits de l'instance, sans réglage de saut réseau
+    environment:
+      AWS_DEFAULT_REGION: ${AWS_REGION:-}
+      BUCKET: ${BACKUP_S3_BUCKET:-}
+    volumes:
+      - backups:/backups:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        [ -n "$$BUCKET" ] || { echo "BACKUP_S3_BUCKET manquant dans deploy/.env"; exit 1; }
+        while true; do
+          aws s3 sync /backups "s3://$$BUCKET/backups" --only-show-errors && echo "sauvegardes envoyees vers S3" || echo "envoi S3 en echec"
+          sleep 21600
+        done
+
+volumes:
+  pgdata:
+  backups:
+  appdata:
+  caddy_data:
+  caddy_config:

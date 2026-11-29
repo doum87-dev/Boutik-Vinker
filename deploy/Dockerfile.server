@@ -1,0 +1,36 @@
+# Serveur de synchronisation Boutik-Vinker (Node 24 lit le TypeScript directement).
+# Contexte de construction : la racine du projet (voir docker-compose.yml).
+FROM node:24-bookworm-slim
+
+ENV NODE_ENV=production \
+    TZ=Africa/Abidjan \
+    PG_BIN=/usr/lib/postgresql/18/bin \
+    BACKUP_DIR=/backups \
+    PUBLIC_FILE=/data/public.json
+
+# pg_dump doit être de la même version que la base (PostgreSQL 18) : on prend le client officiel PGDG.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg tzdata \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+ && . /etc/os-release \
+ && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client-18 \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+COPY server ./server
+
+# Dossiers d'écriture (volumes) : sauvegardes et adresses publiques.
+RUN mkdir -p /backups /data && chown node:node /backups /data
+USER node
+
+EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8787/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "server/index.ts"]

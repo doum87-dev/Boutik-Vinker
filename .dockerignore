@@ -1,0 +1,11 @@
+.git
+node_modules
+dist
+backups
+test-results
+playwright-report
+server/.env
+server/public.json
+deploy/.env
+*.log
+.claude

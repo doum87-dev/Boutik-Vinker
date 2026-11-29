@@ -9,7 +9,7 @@ import { alertRuntime, trackedAlerts } from "./alertsJob.ts";
 import { backupState, latestBackup, triggerBackup } from "./backupJob.ts";
 import { configuredChannels, quietWindow, sendAll } from "./notify.ts";
 import { fillDays, metricsSnapshot } from "./metrics.ts";
-import { PUBLIC_FILE, publicUrls } from "./publicUrls.ts";
+import { publicFile, publicUrls } from "./publicUrls.ts";
 import { createShop } from "./shops.ts";
 
 /**
@@ -417,7 +417,7 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
         return text;
       };
       const next = { appUrl: clean(body.appUrl), serverUrl: clean(body.serverUrl) };
-      writeFileSync(PUBLIC_FILE, `${JSON.stringify(next, null, 2)}\n`);
+      writeFileSync(publicFile(), `${JSON.stringify(next, null, 2)}\n`);
       await audit(pool, "Adresses publiques modifiées", null, `${next.appUrl || "—"} · ${next.serverUrl || "—"}`);
       return { public: publicUrls() };
     }

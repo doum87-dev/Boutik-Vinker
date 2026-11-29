@@ -125,6 +125,10 @@ L'application est servie en HTTPS. Un navigateur refuse donc d'appeler une adres
 
 Le PC doit rester allumé, connecté, avec le serveur lancé. S'il est éteint, les caisses continuent d'encaisser et gardent les ventes en attente jusqu'à son retour.
 
+### Mise en ligne sur un vrai serveur (AWS)
+
+Le dossier [`deploy/`](deploy/) contient tout pour héberger l'application, le serveur de synchronisation et PostgreSQL sur **une seule petite machine en HTTPS, avec un nom de domaine fixe** (Docker Compose + Caddy). Le guide pas à pas est dans [`deploy/AWS.md`](deploy/AWS.md) : compte et alerte de dépense, machine EC2, domaine, premier déploiement avec `deploy\push.ps1`, sauvegardes copiées dans S3, mises à jour. Ces fichiers n'ont pas encore été exécutés sur un serveur : le guide indique ce qui reste à vérifier.
+
 ### Sauvegardes
 
 Le serveur sauvegarde **toute la base** (toutes les boutiques) une fois par jour avec `pg_dump`, dans le dossier `backups/` (ou `BACKUP_DIR`), en gardant les 14 dernières (`BACKUP_KEEP`). Chaque fichier est relu juste après sa création pour vérifier qu'il est exploitable. Si le PC était éteint à l'heure prévue, la sauvegarde manquée est faite au redémarrage. La tour de contrôle (vue *Serveur*) liste les sauvegardes, permet d'en lancer une et alerte s'il n'y en a pas depuis plus de 26 h ou si la dernière a échoué.
