@@ -125,6 +125,21 @@ L'application est servie en HTTPS. Un navigateur refuse donc d'appeler une adres
 
 Le PC doit rester allumé, connecté, avec le serveur lancé. S'il est éteint, les caisses continuent d'encaisser et gardent les ventes en attente jusqu'à son retour.
 
+### Sauvegardes
+
+Le serveur sauvegarde **toute la base** (toutes les boutiques) une fois par jour avec `pg_dump`, dans le dossier `backups/` (ou `BACKUP_DIR`), en gardant les 14 dernières (`BACKUP_KEEP`). Chaque fichier est relu juste après sa création pour vérifier qu'il est exploitable. Si le PC était éteint à l'heure prévue, la sauvegarde manquée est faite au redémarrage. La tour de contrôle (vue *Serveur*) liste les sauvegardes, permet d'en lancer une et alerte s'il n'y en a pas depuis plus de 26 h ou si la dernière a échoué.
+
+- Mettez `BACKUP_DIR` sur **un autre disque ou un dossier synchronisé** (OneDrive, Google Drive) : une sauvegarde sur le même disque ne protège pas d'une panne du disque.
+- Les fichiers contiennent les données des boutiques : ne les partagez pas. Le dossier `backups/` est ignoré par git.
+- **Restaurer** (arrêtez le serveur d'abord ; cela remplace le contenu actuel de la base) :
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" --clean --if-exists --no-owner -h localhost -U boutik -d boutik_vinker backups\boutik-AAAAMMJJ-HHMMSS.dump
+```
+
+- **Vérifier** un fichier sans rien modifier : `pg_restore.exe --list backups\boutik-….dump` affiche les tables qu'il contient.
+- Faites une restauration d'essai (sur une base de test) au moins une fois : une sauvegarde jamais restaurée n'est pas prouvée.
+
 ### Adresses des liens d'invitation
 
 Les liens d'invitation doivent contenir des adresses que les téléphones peuvent ouvrir. Dites au serveur lesquelles (sans redémarrage) :
