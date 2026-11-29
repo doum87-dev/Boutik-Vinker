@@ -1,0 +1,7 @@
+# Les fichiers lus par Linux (serveur, Docker) gardent des fins de ligne Unix même après un clone sous Windows :
+# un script avec des fins de ligne Windows (CRLF) échoue avec une erreur obscure sur le serveur.
+*.sh text eol=lf
+Caddyfile text eol=lf
+Dockerfile* text eol=lf
+docker-compose.yml text eol=lf
+deploy/.env.example text eol=lf

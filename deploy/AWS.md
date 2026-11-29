@@ -54,8 +54,10 @@ Depuis votre PC, dans le dossier du projet (remplacez la clé et l'adresse) :
 
 ```powershell
 scp -i C:\chemin\cle-aws.pem deploy\setup-server.sh ubuntu@ADRESSE_IP:/tmp/
-ssh -i C:\chemin\cle-aws.pem ubuntu@ADRESSE_IP "sudo bash /tmp/setup-server.sh"
+ssh -i C:\chemin\cle-aws.pem ubuntu@ADRESSE_IP "sed -i 's/\r$//' /tmp/setup-server.sh && sudo bash /tmp/setup-server.sh"
 ```
+
+(Le `sed` retire d'éventuelles fins de ligne Windows du script ; sans lui, un script copié depuis Windows peut échouer avec une erreur de type `\r`.)
 
 Le script ajoute 2 Go de mémoire d'appoint, installe Docker et les mises à jour de sécurité automatiques.
 
