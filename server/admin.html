@@ -202,6 +202,10 @@
         <p style="margin-top:12px"><button class="primary" type="submit">Enregistrer</button></p>
       </form>
       <div class="card">
+        <div class="spread"><h2>Alertes sur votre téléphone</h2><button type="button" class="small primary" id="notifyTest">Envoyer un message de test</button></div>
+        <div id="notifyInfo"></div>
+      </div>
+      <div class="card">
         <h2>Accès</h2>
         <p class="muted">La clé d'administrateur est la ligne ADMIN_KEY de server/.env. Pour la changer, modifiez cette ligne et redémarrez le serveur.</p>
         <p><button type="button" id="logoutBtn">Se déconnecter</button></p>
@@ -576,8 +580,27 @@
     renderAuditInto(box, rows);
   }
   function loadJournal() { return api({ action: "audit" }).then(function (d) { state.audit = d.audit; renderJournal(); }); }
+  function renderNotify(n) {
+    var box = clear($("notifyInfo"));
+    $("notifyTest").hidden = !n.channels.length;
+    if (!n.channels.length) {
+      box.appendChild(el("p", { class: "muted", text: "Aucun canal configuré : vous ne recevez pas d'alertes. Pour les recevoir sur WhatsApp, renseignez CALLMEBOT_PHONE et CALLMEBOT_APIKEY dans server/.env (ou ALERT_WEBHOOK_URL pour un autre service), puis redémarrez le serveur. Voir le README, section Alertes." }));
+      return;
+    }
+    n.channels.forEach(function (c) { box.appendChild(el("p", {}, [el("span", { class: "dot on" }), el("b", { text: c.label }), el("span", { class: "muted", text: " · " + c.target })])); });
+    var q = n.quiet.from !== null && n.quiet.to !== null ? "pas de message entre " + n.quiet.from + " h et " + n.quiet.to + " h" : "messages à toute heure";
+    box.appendChild(el("p", { class: "muted", text: (n.auto ? "Vérification toutes les 5 minutes" : "Vérification automatique désactivée") + " · " + q + ". Chaque alerte est annoncée une fois, rappelée toutes les 24 h tant qu'elle dure, puis signalée comme résolue." }));
+    if (n.runtime.lastSentAt) box.appendChild(el("p", { class: "muted", text: "Dernier message envoyé " + ago(n.runtime.lastSentAt) + "." }));
+    if (n.runtime.lastError) box.appendChild(el("p", { class: "msg err", text: "Dernier problème d'envoi : " + n.runtime.lastError }));
+    box.appendChild(el("h3", { text: "Alertes en cours de suivi" }));
+    if (!n.tracked.length) box.appendChild(el("p", { class: "muted", text: "Aucune." }));
+    n.tracked.forEach(function (t) { box.appendChild(el("div", { class: "item" }, [el("span", {}, [el("b", { text: t.shopName }), el("span", { class: "muted", text: " · " + t.text })]), el("span", { class: "muted", text: "depuis " + ago(t.firstSeen).replace("il y a ", "") })])); });
+  }
   function loadSettings() {
-    return api({ action: "getPublic" }).then(function (d) { $("pubApp").value = d.public.appUrl || ""; $("pubServer").value = d.public.serverUrl || ""; });
+    return Promise.all([api({ action: "getPublic" }), api({ action: "notifyStatus" })]).then(function (r) {
+      $("pubApp").value = r[0].public.appUrl || ""; $("pubServer").value = r[0].public.serverUrl || "";
+      renderNotify(r[1].notify);
+    });
   }
 
   // ---- loading, routing, refresh ----
@@ -664,6 +687,14 @@
   ["uSearch", "uShop", "uRole", "uState"].forEach(function (id) { $(id).addEventListener("input", renderUsers); });
   ["dSearch", "dShop", "dState"].forEach(function (id) { $(id).addEventListener("input", renderDevices); });
   ["jSearch", "jShop"].forEach(function (id) { $(id).addEventListener("input", renderJournal); });
+  $("notifyTest").onclick = function () {
+    guard(api({ action: "notifyTest" }).then(function (d) {
+      var bad = d.results.filter(function (r) { return !r.ok; });
+      if (bad.length) throw new Error("Échec : " + bad.map(function (r) { return r.channel + " (" + r.error + ")"; }).join(" ; "));
+      note("Message de test envoyé : vérifiez votre téléphone.", "ok");
+      return loadSettings();
+    }), $("notifyTest"));
+  };
   $("backupNow").onclick = function () {
     guard(api({ action: "backupNow" }).then(function (d) { state.backups = d.backups; renderBackups(); note("Sauvegarde terminée.", "ok"); return load(); }), $("backupNow"));
   };

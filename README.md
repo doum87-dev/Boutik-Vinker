@@ -140,6 +140,24 @@ Le serveur sauvegarde **toute la base** (toutes les boutiques) une fois par jour
 - **Vérifier** un fichier sans rien modifier : `pg_restore.exe --list backups\boutik-….dump` affiche les tables qu'il contient.
 - Faites une restauration d'essai (sur une base de test) au moins une fois : une sauvegarde jamais restaurée n'est pas prouvée.
 
+### Alertes sur votre téléphone
+
+Le serveur surveille tout seul (toutes les 5 minutes) les alertes de la tour de contrôle : boutique sans gérant actif, jamais connectée, sans activité depuis 7 jours, sauvegarde manquante ou en échec. Il vous écrit quand l'une apparaît, vous la rappelle toutes les 24 h tant qu'elle dure, et vous dit quand elle est résolue. Les alertes d'information (boutique suspendue, appareils dormants) ne sont pas envoyées.
+
+**Rien n'est envoyé tant que vous n'avez pas configuré un canal dans `server/.env`.** Le message contient le nom de la boutique et la nature du problème, jamais de ventes, de clients ni de codes PIN. Il transite par le service que vous choisissez.
+
+- **WhatsApp avec CallMeBot** (gratuit, sur votre propre numéro). Suivez la procédure d'activation sur callmebot.com (vous envoyez un message d'activation au robot, il vous répond avec une clé), puis renseignez :
+  ```
+  CALLMEBOT_PHONE=+225XXXXXXXXXX
+  CALLMEBOT_APIKEY=la-cle-recue
+  ```
+  CallMeBot est un service tiers non officiel de WhatsApp : adapté à un usage personnel, pas garanti dans la durée.
+- **Autre service** (Twilio, n8n, Make, ntfy…) : `ALERT_WEBHOOK_URL` reçoit un POST JSON `{ text, at, alerts: [{ level, shop, text }] }`, avec `ALERT_WEBHOOK_TOKEN` en en-tête `Authorization: Bearer …` si défini.
+- **Heures calmes** (facultatif) : `ALERT_QUIET_FROM=22` et `ALERT_QUIET_TO=7` retardent les messages entre 22 h et 7 h.
+- `ALERTS_AUTO=0` coupe la surveillance.
+
+Après modification de `server/.env`, redémarrez le serveur, puis ouvrez *Réglages* dans la console et touchez « Envoyer un message de test ».
+
 ### Adresses des liens d'invitation
 
 Les liens d'invitation doivent contenir des adresses que les téléphones peuvent ouvrir. Dites au serveur lesquelles (sans redémarrage) :

@@ -5,7 +5,9 @@ import type pg from "pg";
 import { createInvite, listDevices, revokeDevice } from "./auth.ts";
 import { pushOperations } from "./journal.ts";
 import { backupDir, backupAlerts, listBackups, hoursSince } from "./backup.ts";
+import { alertRuntime, trackedAlerts } from "./alertsJob.ts";
 import { backupState, latestBackup, triggerBackup } from "./backupJob.ts";
+import { configuredChannels, quietWindow, sendAll } from "./notify.ts";
 import { fillDays, metricsSnapshot } from "./metrics.ts";
 import { PUBLIC_FILE, publicUrls } from "./publicUrls.ts";
 import { createShop } from "./shops.ts";
@@ -122,7 +124,7 @@ async function recentAudit(pool: pg.Pool, shopId: string | null, limit: number):
   return rows.rows.map((row) => ({ at: row.at.toISOString(), action: row.action, shopId: row.shop_id, shopName: row.shop_name, detail: row.detail ?? "" }));
 }
 
-async function overview(pool: pg.Pool): Promise<Record<string, unknown>> {
+export async function overview(pool: pg.Pool): Promise<Record<string, unknown>> {
   const rows = await pool.query(`
     SELECT s.id, s.name, s.created_at, s.suspended_at,
       (SELECT count(*) FROM devices d WHERE d.shop_id = s.id AND d.role = 'owner' AND d.revoked_at IS NULL) AS owner_devices,
@@ -322,6 +324,7 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
         const operations = await client.query("DELETE FROM operations WHERE shop_id = $1", [shop.id]);
         const devices = await client.query("DELETE FROM devices WHERE shop_id = $1", [shop.id]);
         await client.query("DELETE FROM invites WHERE shop_id = $1", [shop.id]);
+        await client.query("DELETE FROM alert_state WHERE shop_id = $1", [shop.id]);
         await client.query("DELETE FROM shops WHERE id = $1", [shop.id]);
         await client.query("INSERT INTO admin_audit (action, shop_id, shop_name, detail) VALUES ($1, $2, $3, $4)", ["Boutique supprimée", shop.id, shop.name, `${operations.rowCount ?? 0} opérations, ${devices.rowCount ?? 0} appareils`]);
         await client.query("COMMIT");
@@ -383,6 +386,25 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
       if (!result.ok) throw new AdminError(result.error);
       await audit(pool, "Sauvegarde manuelle", null, `${result.file.name} · ${Math.round(result.file.sizeBytes / 1024)} Ko`);
       return backupInfo();
+    }
+
+    case "notifyStatus":
+      return {
+        notify: {
+          channels: configuredChannels().map(({ id, label, target }) => ({ id, label, target })),
+          quiet: quietWindow(),
+          auto: process.env.ALERTS_AUTO !== "0",
+          runtime: { ...alertRuntime },
+          tracked: await trackedAlerts(pool),
+        },
+      };
+
+    case "notifyTest": {
+      const channels = configuredChannels();
+      if (!channels.length) throw new AdminError("Aucun canal configuré : renseignez CALLMEBOT_PHONE et CALLMEBOT_APIKEY (ou ALERT_WEBHOOK_URL) dans server/.env, puis redémarrez le serveur.");
+      const results = await sendAll(channels, "✅ Boutik-Vinker : message de test de la tour de contrôle. Les alertes arriveront ici.");
+      await audit(pool, "Message de test des alertes", null, results.map((result) => `${result.channel} : ${result.ok ? "ok" : result.error}`).join(" ; "));
+      return { results };
     }
 
     case "getPublic":

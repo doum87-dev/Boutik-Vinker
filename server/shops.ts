@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   shop_name text,
   detail    text
 );
+CREATE TABLE IF NOT EXISTS alert_state (
+  key           text PRIMARY KEY,
+  shop_id       text,
+  shop_name     text,
+  text          text,
+  first_seen    timestamptz NOT NULL DEFAULT now(),
+  last_notified timestamptz,
+  resolved_at   timestamptz
+);
 `;
 
 export interface Shop {
