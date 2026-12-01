@@ -869,3 +869,15 @@ a.kpi { text-decoration: none; }
 .cart-dock .checkout { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 44px; }
 .cart-dock .checkout.just-added { background: var(--primary-strong); }
 .dock-added { font-size: 0.72rem; font-weight: 500; opacity: 0.95; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Produits sur téléphone : indicateurs sur une ligne défilante, en-tête et filtres plus serrés. */
+@media (max-width: 899px) {
+  .kpi-scroll { display: flex; overflow-x: auto; scrollbar-width: none; margin-right: -10px; padding-right: 10px; }
+  .kpi-scroll::-webkit-scrollbar { display: none; }
+  .kpi-scroll .kpi { flex: 0 0 auto; min-width: 104px; }
+  .page-head > .actions { flex-wrap: wrap; gap: 6px; }
+  .page-head > .actions .primary, .page-head > .actions .ghost { white-space: nowrap; }
+  .toolbar select { flex: 0 0 auto; max-width: 112px; font-size: 0.8rem; }
+  .toolbar .search { min-width: 0; flex: 1; }
+}
+@media (max-width: 899px) { .summary-toggle { display: none; } }

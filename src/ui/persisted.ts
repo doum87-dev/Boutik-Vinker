@@ -23,3 +23,12 @@ export function usePersistedFlag(key: string, initial: boolean): [boolean, () =>
   }, [key]);
   return [value, toggle];
 }
+
+/** Wide screen (computer, tablet): extra blocks are shown by default. On a phone they start hidden so the list is reachable at once. */
+export function wideScreen(): boolean {
+  try {
+    return window.matchMedia("(min-width: 900px)").matches;
+  } catch {
+    return true;
+  }
+}

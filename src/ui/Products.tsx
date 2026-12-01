@@ -17,7 +17,7 @@ import { saveProduct, saveProductWithStock } from "../db/repository";
 import { BarcodeScanner } from "./BarcodeScanner";
 import { ExcelButton } from "./ExcelButton";
 import { useProducts, useSales } from "./hooks";
-import { usePersistedFlag } from "./persisted";
+import { usePersistedFlag, wideScreen } from "./persisted";
 import { useSession } from "./session";
 
 type StatusFilter = "all" | "out" | "low" | "below" | "idle";
@@ -43,7 +43,7 @@ export function ProductsPage() {
   const [category, setCategory] = useState("Tous");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<Sort>("name");
-  const [showSummary, toggleSummary] = usePersistedFlag("boutik-produits-resume", true);
+  const [showSummary, toggleSummary] = usePersistedFlag("boutik-produits-resume", wideScreen());
   const [pageSize, setPageSize] = useState(24);
   const [page, setPage] = useState(0);
   const owner = seller.role === "owner";
@@ -101,7 +101,7 @@ export function ProductsPage() {
           </>)}
         </div>
       </div>
-      <div className="kpi-row" aria-label="Résumé du catalogue">
+      <div className="kpi-row kpi-scroll" aria-label="Résumé du catalogue">
         <button type="button" className={status === "all" && category === "Tous" ? "kpi on" : "kpi"} onClick={() => { setStatus("all"); setCategory("Tous"); }}>
           <span>Articles</span>
           <strong>{overview.count}</strong>
@@ -171,7 +171,7 @@ export function ProductsPage() {
           {SORTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
       </div>
-      <div className="chips chips-wrap" aria-label="Catégories">
+      <div className="chips chips-wrap chips-scroll" aria-label="Catégories">
         {categories.map((item) => (
           <button key={item} type="button" className={item === category ? "chip on" : "chip"} onClick={() => setCategory(item)}>{item}</button>
         ))}
