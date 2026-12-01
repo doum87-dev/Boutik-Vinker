@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-type Status = "checking" | "ready" | "preparing" | "dev" | "insecure" | "unsupported";
+type Status = "checking" | "ready" | "preparing" | "stuck" | "dev" | "insecure" | "unsupported";
 
 async function readStatus(): Promise<Status> {
   if (import.meta.env.DEV) return "dev";
@@ -26,6 +26,7 @@ const TEXT: Record<Status, string> = {
   checking: "Vérification du mode hors ligne…",
   ready: "Prêt hors ligne : l'application s'ouvrira sans connexion.",
   preparing: "Préparation du mode hors ligne… Gardez la connexion et laissez cette page ouverte quelques secondes.",
+  stuck: "Le mode hors ligne n'est pas encore prêt. Gardez la connexion, rechargez la page, puis patientez une minute. Si cela persiste, ouvrez l'application depuis une adresse https stable (pas un tunnel de test).",
   dev: "Version de développement : pas de mode hors ligne. Utilisez la version de production (npm run build, puis npm run preview).",
   insecure: "Mode hors ligne indisponible : ouvrez l'application depuis une adresse https (ou localhost), puis installez-la depuis cette adresse.",
   unsupported: "Ce navigateur ne permet pas le mode hors ligne.",
@@ -45,9 +46,14 @@ export function OfflineStatus() {
       setStatus(next);
       attempts += 1;
       if (next === "preparing" && attempts < 40) timer = window.setTimeout(() => void check(), 2000);
+      else if (next === "preparing") setStatus("stuck");
     };
     void check();
+    // The new service worker takes control of the page: look again right away.
+    const onControl = () => void check();
+    navigator.serviceWorker?.addEventListener("controllerchange", onControl);
     return () => {
+      navigator.serviceWorker?.removeEventListener("controllerchange", onControl);
       cancelled = true;
       window.clearTimeout(timer);
     };
