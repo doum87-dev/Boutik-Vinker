@@ -14,6 +14,7 @@ Les montants sont en francs CFA, des entiers, avec un espace entre les milliers 
 - **Stock.** La quantité est gardée dans l'unité de base. Une vente en paquet retire automatiquement le bon nombre de bouteilles.
 - **Ventes.** Scan du code-barres avec la caméra du téléphone, ou choix dans une liste (articles sans code, vente au détail, sacs). Unité, quantité, et mode de paiement : Espèces, Orange Money, MTN MoMo, Moov Money, Wave. Le vendeur est enregistré. On ne peut pas vendre plus que le stock connu sur cet appareil.
 - **Réapprovisionnement.** Fournisseur, quantité, unité, prix d'achat, date, et date de péremption si le produit se périme. Le stock et le coût moyen sont mis à jour.
+- **Annulation de vente et remise.** Réservées au **gérant**, sur un appareil gérant (le serveur refuse les deux à une caisse). Le gérant annule un ticket depuis l'accueil ou l'**Historique des ventes** (menu Plus), avec un motif obligatoire, et choisit de remettre ou non les produits en stock. La vente reste dans le journal, marquée « Annulée » : elle ne compte plus dans le chiffre d'affaires, le bénéfice, les classements, le pointage de fin de journée ni le crédit du client, et le stock revient au coût moyen d'origine. Une annulation est refusée si le client a déjà remboursé plus que le crédit restant. Une **remise sur ticket** (montant entier en francs CFA, strictement inférieur au total, motif obligatoire) se saisit dans le panier ; elle est répartie sur les lignes, donc chiffre d'affaires et bénéfice sont nets de remise. Annulations et remises sont tracées avec leur auteur dans Rapports → Journal (filtres « Annulations » et « Remises »).
 - **Crédit client.** Présent, mais **désactivé par défaut**. Le gérant l'active dans les réglages. On suit alors l'ardoise et les remboursements de chaque client.
 - **Tableau de bord.** Chiffre d'affaires et bénéfice du jour, de la semaine (lundi–dimanche) et du mois, à l'heure d'Abidjan. Meilleures ventes, stock bas, produits proches de la péremption, total par mode de paiement pour le comptage du soir, ventes par vendeur.
 - **Équipe.** Un gérant voit les coûts, le bénéfice, le stock et les réglages. Chaque vendeur a un code à 4 chiffres et voit sa caisse, pas les marges.
@@ -27,6 +28,20 @@ Chaque action (produit, entrée, vente, remboursement, vendeur, réglage) est un
 Un deuxième téléphone rejoint la boutique avec une invitation du gérant (Réglages → Synchronisation et appareils → Inviter un appareil). Il récupère l'historique et peut encaisser hors ligne à son tour.
 
 Le stock affiché est recalculé en rejouant le journal, dans l'ordre de la date puis de l'identifiant. Deux appareils qui vendent hors ligne le même dernier paquet enregistrent tous les deux la vente. Au moment de la synchro, le stock peut devenir négatif : c'est le signal pour le gérant de vérifier le rayon. Sur un seul appareil, la vente au-delà du stock est refusée.
+
+### Synchronisation par lots
+
+Le serveur rend le journal **par lots de 500 opérations** (`hasMore` indique qu'il en reste) et l'application enchaîne les lots jusqu'à avoir tout reçu, puis recalcule une seule fois. Une caisse neuve rattrape ainsi un long historique en plusieurs petites réponses, avec « Synchro… N reçues » dans l'en-tête, et une coupure en route reprend au dernier lot reçu. Mesure : 30 000 opérations en 60 lots, environ 3 s en local (sans le temps du réseau).
+
+### Sauvegarde quand il n'y a pas de serveur
+
+Sans serveur, tout est dans le navigateur de l'appareil, et le stockage persistant que l'application demande n'est pas une sauvegarde : un téléphone perdu, cassé ou vidé emporte la boutique. Un appareil sans serveur est donc rappelé à l'ordre chaque semaine.
+
+- **Le fichier.** Une sauvegarde est le journal complet en un fichier JSON (`boutik-sauvegarde-…json`) : tout le reste (stock, ventes, coûts, vendeurs) s'en recalcule. Il contient les prix d'achat et les codes protégés des vendeurs : gardez-le en lieu sûr.
+- **Chaque semaine.** Un bandeau « Pensez à sauvegarder » apparaît 7 jours après la dernière sauvegarde (ou après la première ouverture). Un clic télécharge le fichier ; « Plus tard » repousse le rappel d'un jour. Les appareils connectés à un serveur n'ont pas ce bandeau.
+- **Automatique, quand le navigateur le permet.** Dans Réglages → Sauvegarde et restauration, sur Chrome ou Edge d'un ordinateur, « Choisir un dossier de sauvegarde » (idéalement un dossier synchronisé Drive ou OneDrive, ou une clé USB) permet d'écrire le fichier tout seul chaque semaine. Un navigateur ne garde pas toujours l'autorisation entre deux visites : si elle a expiré, le bandeau demande un clic. Sur téléphone et dans Safari, il n'y a pas de dossier : c'est un téléchargement à ranger soi-même.
+- **Restaurer.** Réglages → « Restaurer une sauvegarde », ou directement sur l'écran de démarrage d'un appareil neuf. Le fichier est vérifié en entier avant d'écrire quoi que ce soit, son contenu est affiché, et seul ce qui manque à l'appareil est ajouté : restaurer deux fois, ou restaurer un vieux fichier sur un appareil qui a continué à vendre, ne duplique ni ne retire rien. « Effacer les données de cet appareil » rappelle la date de la dernière sauvegarde avant d'agir.
+- **Ou connectez un serveur** dès le début : la boutique est alors copiée en continu et sauvegardée chaque jour.
 
 ## Coût et bénéfice
 
@@ -63,8 +78,8 @@ L'exemple est la Supérette Akwaba :
 
 | Personne | Rôle | Code |
 | --- | --- | --- |
-| Awa Koné | Gérante | 1234 |
-| Kouamé Yao | Vendeur | 5678 |
+| Awa Koné | Gérante | 482915 |
+| Kouamé Yao | Vendeur | 736204 |
 
 Sans adresse de serveur, tout reste sur l'appareil. Le bandeau indique « Sur cet appareil ».
 
@@ -193,6 +208,17 @@ Aucun secret durable ne se trouve dans un lien. Le gérant crée une invitation 
 - **Retrait** : Réglages → Appareils connectés → Retirer. L'appareil perd l'accès à la prochaine synchronisation ; ses données locales restent sur lui.
 - **Plusieurs gérants** possibles par boutique (page Vendeurs → rôle « Gérant »). Le serveur refuse seulement de rétrograder le dernier gérant.
 - Essais limités par adresse (inscription et synchronisation) pour freiner la devinette de codes.
+
+### Ce que les rôles protègent vraiment
+
+Les rôles ne sont pas qu'un affichage : chaque appareil garde le journal dans son navigateur, donc ce qu'on lui envoie, un curieux peut le lire.
+
+- **Une caisse ne reçoit pas les prix d'achat.** Le serveur retire des opérations envoyées à un appareil « caisse » les prix d'achat saisis après coup (`stock.cost`) et le prix d'achat de chaque entrée de stock. Les marges et le coût du stock n'existent donc pas sur une caisse (le gérant les voit sur son appareil).
+- **Une caisse ne reçoit pas le code des gérants.** Le gérant se connecte sur un appareil gérant ; il n'est pas proposé sur l'écran d'une caisse. Le code d'un vendeur, lui, reste nécessaire sur la caisse pour qu'il puisse se connecter sans réseau : il y arrive salé et haché (PBKDF2, 310 000 tours), jamais en clair. Un ancien code en clair n'est pas envoyé aux caisses tant qu'un appareil gérant ne l'a pas converti.
+- **Codes à 6 chiffres.** Tout nouveau code a 6 chiffres (1 million de combinaisons au lieu de 10 000) et les codes évidents sont refusés (123456, 000000, 121212, 135791…). Les codes à 4 chiffres existants continuent de fonctionner ; la page Vendeurs signale ceux à changer.
+- **Blocage progressif.** Après 3 erreurs de code, l'écran attend 5 secondes, puis 15 s, 30 s, 1 min, 5 min, 15 min, jusqu'à 1 heure. Le compteur est gardé dans le navigateur : recharger la page ne le remet pas à zéro. Il ralentit quelqu'un qui tape sur l'écran ; il ne protège pas contre quelqu'un qui lit les données stockées et essaie des codes ailleurs, c'est ce que la longueur du code et le hachage lent rendent coûteux.
+- **Ce qui reste visible sur une caisse.** Les ventes de tous les vendeurs (montants, remises, annulations) et les prix de vente sont toujours envoyés aux caisses. Un vendeur qui lit le stockage du navigateur de sa caisse peut les lire. Ne prêtez pas un appareil gérant à un vendeur : il contient tout.
+- **Politique de sécurité (Content-Security-Policy).** Le Caddyfile envoie une politique stricte pour l'application : seuls ses propres scripts s'exécutent (ni script écrit dans la page, ni `eval`), les appels réseau ne partent que vers le domaine, et la page ne peut pas être affichée dans un cadre d'un autre site. La console `/admin` reçoit sa propre politique, qui n'autorise que son script, par son empreinte. Un test e2e (`e2e/csp.spec.ts`) fait tourner l'application sous la politique du Caddyfile et échoue à la moindre violation.
 
 ### Reprendre les données de Google Sheets
 
