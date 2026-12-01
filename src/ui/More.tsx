@@ -6,6 +6,7 @@ export function MorePage() {
   const { seller, lock } = useSession();
   const owner = seller.role === "owner";
   const links = [
+    { to: "/ventes", title: "Historique des ventes" },
     owner ? { to: "/credit", title: "Crédit client" } : null,
     !owner ? { to: "/credit", title: "Crédit client" } : null,
     owner ? { to: "/vendeurs", title: "Vendeurs" } : null,

@@ -3,45 +3,53 @@ import { formatDateTimeFr } from "../domain/dates";
 import { buildMovements, type MovementKind } from "../domain/inventory";
 import type { Product, Sale, StockAdjustment, StockEntry } from "../domain/types";
 import { formatQtyUnit } from "../domain/units";
+import { movementRows } from "../domain/stockExport";
+import { ExcelButton } from "./ExcelButton";
+import { usePaging } from "./Pager";
 
 type Filter = "all" | MovementKind;
-
-const PAGE = 60;
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "Tout" },
   { id: "entry", label: "Entrées" },
   { id: "adjustment", label: "Sorties et ajustements" },
   { id: "sale", label: "Ventes" },
+  { id: "void", label: "Annulations" },
 ];
 
 export function StockMovements({ products, entries, adjustments, sales }: { products: Product[]; entries: StockEntry[]; adjustments: StockAdjustment[]; sales: Sale[] }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [productId, setProductId] = useState("");
-  const [shown, setShown] = useState(PAGE);
 
   const unitOf = useMemo(() => new Map(products.map((product) => [product.id, product.baseUnitName])), [products]);
   const movements = useMemo(() => buildMovements({ entries, adjustments, sales }), [entries, adjustments, sales]);
-  const filtered = movements.filter((item) => (filter === "all" || item.kind === filter) && (!productId || item.productId === productId));
+  const filtered = useMemo(
+    () => movements.filter((item) => (filter === "all" || item.kind === filter) && (!productId || item.productId === productId)),
+    [movements, filter, productId],
+  );
+  const { shown, pager } = usePaging(filtered, [25, 50, 100, 200], 50, "Mouvements par page", `${filter}|${productId}`);
 
   return (
     <div>
-      <div className="chips" style={{ marginBottom: 8 }}>
+      <div className="actions" style={{ marginBottom: 8, justifyContent: "space-between", alignItems: "center" }}>
+        <div className="chips" style={{ marginBottom: 0 }}>
         {FILTERS.map((item) => (
-          <button key={item.id} type="button" className={filter === item.id ? "chip on" : "chip"} onClick={() => { setFilter(item.id); setShown(PAGE); }}>
+          <button key={item.id} type="button" className={filter === item.id ? "chip on" : "chip"} onClick={() => setFilter(item.id)}>
             {item.label}
           </button>
         ))}
+        </div>
+        <ExcelButton rows={() => movementRows(filtered, unitOf)} sheet="Mouvements" file="mouvements" disabled={filtered.length === 0} title="Exporte les mouvements affichés (selon les filtres) au format Excel" />
       </div>
       <label className="field">
         <span>Produit</span>
-        <select aria-label="Produit" value={productId} onChange={(event) => { setProductId(event.target.value); setShown(PAGE); }}>
+        <select aria-label="Produit" value={productId} onChange={(event) => setProductId(event.target.value)}>
           <option value="">Tous les produits</option>
           {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
         </select>
       </label>
       {filtered.length === 0 && <p className="muted">Aucun mouvement.</p>}
-      {filtered.slice(0, shown).map((item) => (
+      {shown.map((item) => (
         <div key={item.id} className="line" style={{ gridTemplateColumns: "1fr auto" }}>
           <div>
             <strong>{item.productName}</strong>
@@ -55,11 +63,7 @@ export function StockMovements({ products, entries, adjustments, sales }: { prod
           </strong>
         </div>
       ))}
-      {filtered.length > shown && (
-        <button type="button" className="ghost" style={{ marginTop: 10 }} onClick={() => setShown((count) => count + PAGE)}>
-          Afficher plus ({filtered.length - shown})
-        </button>
-      )}
+      {pager}
     </div>
   );
 }

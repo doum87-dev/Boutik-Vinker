@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { receiveStock } from "../domain/costing";
 import { abidjanDateISO, formatDateFr } from "../domain/dates";
@@ -10,7 +10,10 @@ import { formatQty, formatQtyUnit } from "../domain/units";
 import type { StockEntry, StockEntryInput } from "../domain/types";
 import { validateStockEntry } from "../domain/validate";
 import { saveDelivery, saveStockCost } from "../db/repository";
-import { useAdjustments, useEntries, useProducts, useSales, useSuppliers } from "./hooks";
+import { useAdjustments, useAllSales, useEntries, useProducts, useSuppliers } from "./hooks";
+import { entryRows } from "../domain/stockExport";
+import { ExcelButton } from "./ExcelButton";
+import { usePaging } from "./Pager";
 import { StockCount } from "./StockCount";
 import { StockMovements } from "./StockMovements";
 import { StockOut } from "./StockOut";
@@ -30,14 +33,16 @@ export function StockPage() {
   const products = useProducts() ?? [];
   const entries = useEntries() ?? [];
   const adjustments = useAdjustments() ?? [];
-  const sales = useSales() ?? [];
+  // Movements keep the cancelled sales: the sale and the goods taken back both show, and cancel out.
+  const sales = useAllSales() ?? [];
   const supplierRows = useSuppliers() ?? [];
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<"entry" | "out" | "count" | null>(null);
+  const sorted = useMemo(() => entries.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)), [entries]);
+  const { shown: recent, pager: entriesPager } = usePaging(sorted, [10, 25, 50, 100], 25, "Entrées par page");
   if (seller.role !== "owner") return <p>La gestion du stock est réservée au gérant.</p>;
 
   const tab = TABS.find((item) => item.param === params.get("onglet"))?.id ?? "overview";
-  const recent = entries.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 40);
   const suppliers = supplierNames(supplierRows, entries.map((entry) => entry.supplierName)).filter((name) => name !== INITIAL_SUPPLIER);
   const missing = entries.filter((entry) => entry.costMissing).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 
@@ -76,6 +81,9 @@ export function StockPage() {
       {tab === "entries" && (
         <>
           {missing.length > 0 && <MissingCosts entries={missing} seller={seller} />}
+          <div className="actions" style={{ marginBottom: 8 }}>
+            <ExcelButton rows={() => entryRows(sorted)} sheet="Entrées" file="entrees-stock" disabled={sorted.length === 0} title="Exporte toutes les entrées de stock au format Excel" />
+          </div>
           <div className="grid-2">
             {recent.map((entry) => (
               <article key={entry.id} className="ticket" style={{ padding: 12, boxShadow: "none" }}>
@@ -92,6 +100,7 @@ export function StockPage() {
             ))}
           </div>
           {recent.length === 0 && <p className="muted">Aucune entrée pour le moment.</p>}
+          {entriesPager}
         </>
       )}
 
@@ -108,6 +117,7 @@ function MissingCosts({ entries, seller }: { entries: StockEntry[]; seller: { id
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const { shown, pager } = usePaging(entries, [10, 25, 50], 10, "Prix manquants par page");
 
   async function complete(entry: StockEntry) {
     const raw = (values[entry.id] ?? "").trim();
@@ -131,7 +141,7 @@ function MissingCosts({ entries, seller }: { entries: StockEntry[]; seller: { id
     <section className="card" style={{ marginBottom: 12, borderColor: "var(--warn)" }} aria-label="Prix d'achat manquants">
       <h3>{entries.length} entrée{entries.length > 1 ? "s" : ""} sans prix d'achat</h3>
       <p className="muted">Tant qu'ils manquent, le coût moyen et les bénéfices de ces produits sont incomplets. Une fois le prix saisi, ils sont recalculés.</p>
-      {entries.map((entry) => (
+      {shown.map((entry) => (
         <div key={entry.id} className="line" style={{ gridTemplateColumns: "1fr auto" }}>
           <div>
             <strong>{entry.productName}</strong>
@@ -151,6 +161,7 @@ function MissingCosts({ entries, seller }: { entries: StockEntry[]; seller: { id
           </div>
         </div>
       ))}
+      {pager}
     </section>
   );
 }

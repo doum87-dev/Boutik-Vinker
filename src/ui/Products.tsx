@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CATEGORIES, type Product, type ProductInput, type ProductUnit } from "../domain/types";
 import { abidjanDateISO } from "../domain/dates";
+import { productRows } from "../domain/productsExport";
 import { createId } from "../domain/id";
 import { INITIAL_SUPPLIER } from "../domain/importProducts";
-import { stockStatus } from "../domain/inventory";
+import { catalogOverview, stockStatus } from "../domain/inventory";
 import { formatFcfa } from "../domain/money";
 import { similarNames } from "../domain/names";
 import { suggestThreshold } from "../domain/rotation";
@@ -14,10 +15,12 @@ import { formatQty, formatQtyUnit } from "../domain/units";
 import { validateProduct } from "../domain/validate";
 import { saveProduct, saveProductWithStock } from "../db/repository";
 import { BarcodeScanner } from "./BarcodeScanner";
+import { ExcelButton } from "./ExcelButton";
 import { useProducts, useSales } from "./hooks";
+import { usePersistedFlag } from "./persisted";
 import { useSession } from "./session";
 
-type StatusFilter = "all" | "out" | "low";
+type StatusFilter = "all" | "out" | "low" | "below" | "idle";
 type Sort = "name" | "price-asc" | "price-desc" | "stock-asc" | "stock-desc";
 
 const SORTS: { id: Sort; label: string }[] = [
@@ -35,19 +38,31 @@ function basePrice(product: Product): number {
 export function ProductsPage() {
   const { seller } = useSession();
   const products = useProducts() ?? [];
+  const sales = useSales() ?? [];
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Tous");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<Sort>("name");
+  const [showSummary, toggleSummary] = usePersistedFlag("boutik-produits-resume", true);
+  const [pageSize, setPageSize] = useState(24);
+  const [page, setPage] = useState(0);
   const owner = seller.role === "owner";
 
   const categories = useMemo(() => ["Tous", ...new Set(products.map((product) => product.category))], [products]);
+  const overview = useMemo(() => catalogOverview(products, sales), [products, sales]);
+  const idleIds = useMemo(() => new Set(overview.idle.map((product) => product.id)), [overview]);
+  const belowIds = useMemo(() => new Set(overview.belowCost.map((product) => product.id)), [overview]);
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const list = products
       .filter((product) => !needle || product.name.toLowerCase().includes(needle) || product.barcode.includes(needle))
       .filter((product) => category === "Tous" || product.category === category)
-      .filter((product) => status === "all" || stockStatus(product) === status);
+      .filter((product) => {
+        if (status === "all") return true;
+        if (status === "idle") return idleIds.has(product.id);
+        if (status === "below") return belowIds.has(product.id);
+        return stockStatus(product) === status;
+      });
     const by: Record<Sort, (a: Product, b: Product) => number> = {
       name: (a, b) => a.name.localeCompare(b.name, "fr"),
       "price-asc": (a, b) => basePrice(a) - basePrice(b),
@@ -56,10 +71,19 @@ export function ProductsPage() {
       "stock-desc": (a, b) => b.stockBase - a.stockBase,
     };
     return list.slice().sort((a, b) => by[sort](a, b) || a.name.localeCompare(b.name, "fr"));
-  }, [products, query, category, status, sort]);
+  }, [products, query, category, status, sort, idleIds, belowIds]);
 
-  const outCount = products.filter((product) => stockStatus(product) === "out").length;
-  const lowCount = products.filter((product) => stockStatus(product) === "low").length;
+  // Any change of filter, search, sort or page size goes back to the first page.
+  useEffect(() => setPage(0), [query, category, status, sort, pageSize]);
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const current = Math.min(page, pages - 1);
+  const from = current * pageSize;
+  const shown = visible.slice(from, from + pageSize);
+
+  const outCount = overview.out.length;
+  const lowCount = overview.low.length;
+  const toggle = (next: StatusFilter) => setStatus((current) => (current === next ? "all" : next));
+  const maxCategory = Math.max(1, ...overview.categories.map((item) => item.count));
 
   return (
     <div>
@@ -68,13 +92,79 @@ export function ProductsPage() {
           <h2>Produits</h2>
           <p className="lede">{visible.length === products.length ? `${products.length} article${products.length > 1 ? "s" : ""}` : `${visible.length} sur ${products.length} articles`}</p>
         </div>
-        {owner && (
-          <div className="actions">
+        <div className="actions">
+          <button type="button" className="ghost summary-toggle" onClick={toggleSummary} aria-expanded={showSummary} aria-controls="produits-resume">{showSummary ? "Masquer le résumé" : "Afficher le résumé"}</button>
+          <ExcelButton rows={() => productRows(visible, owner)} sheet="Produits" file="produits" disabled={visible.length === 0} title="Exporte les produits affichés (selon les filtres) au format Excel" />
+          {owner && (<>
             <Link className="ghost" to="/produits/import" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Importer</Link>
             <Link className="primary" to="/produits/nouveau" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Nouveau produit</Link>
+          </>)}
+        </div>
+      </div>
+      <div className="kpi-row" aria-label="Résumé du catalogue">
+        <button type="button" className={status === "all" && category === "Tous" ? "kpi on" : "kpi"} onClick={() => { setStatus("all"); setCategory("Tous"); }}>
+          <span>Articles</span>
+          <strong>{overview.count}</strong>
+          <small>{overview.categories.length} catégorie{overview.categories.length > 1 ? "s" : ""}</small>
+        </button>
+        {owner && (
+          <div className="kpi static">
+            <span>Valeur du stock</span>
+            <strong>{formatFcfa(overview.value)}</strong>
+            <small>au coût moyen</small>
           </div>
         )}
+        <button type="button" className={status === "out" ? "kpi on" : outCount > 0 ? "kpi danger" : "kpi"} onClick={() => toggle("out")} aria-pressed={status === "out"}>
+          <span>Ruptures</span>
+          <strong>{outCount}</strong>
+          <small>à réapprovisionner</small>
+        </button>
+        <button type="button" className={status === "low" ? "kpi on" : lowCount > 0 ? "kpi warn" : "kpi"} onClick={() => toggle("low")} aria-pressed={status === "low"}>
+          <span>Stock bas</span>
+          <strong>{lowCount}</strong>
+          <small>sous le seuil</small>
+        </button>
+        {owner && (
+          <button type="button" className={status === "below" ? "kpi on" : overview.belowCost.length > 0 ? "kpi danger" : "kpi"} onClick={() => toggle("below")} aria-pressed={status === "below"}>
+            <span>Prix ≤ coût</span>
+            <strong>{overview.belowCost.length}</strong>
+            <small>vendus à perte</small>
+          </button>
+        )}
+        <button type="button" className={status === "idle" ? "kpi on" : "kpi"} onClick={() => toggle("idle")} aria-pressed={status === "idle"}>
+          <span>Dormants</span>
+          <strong>{overview.idle.length}</strong>
+          <small>invendus 30 j</small>
+        </button>
       </div>
+      {!showSummary && (
+        <button type="button" className="text-btn show-blocks" onClick={toggleSummary} aria-controls="produits-resume">Afficher « Les plus vendus » et « Par catégorie »</button>
+      )}
+      {showSummary && <div className="grid-2 mini-cards" id="produits-resume">
+        <section className="card" aria-label="Les plus vendus">
+          <div className="row-between"><h3>Les plus vendus · 7 jours</h3><button type="button" className="text-btn" onClick={toggleSummary}>Masquer</button></div>
+          {overview.topWeek.length === 0 && <p className="muted">Aucune vente cette semaine.</p>}
+          {overview.topWeek.map((item, index) => {
+            const unit = products.find((product) => product.id === item.productId)?.baseUnitName ?? "unité";
+            return (
+              <div className="line" key={item.productId}>
+                <span><b className="rank">{index + 1}</b> {item.name}</span>
+                <strong>{formatQtyUnit(item.baseQuantity, unit)}</strong>
+              </div>
+            );
+          })}
+        </section>
+        <section className="card" aria-label="Répartition par catégorie">
+          <div className="row-between"><h3>Par catégorie</h3><button type="button" className="text-btn" onClick={toggleSummary}>Masquer</button></div>
+          {overview.categories.slice(0, 4).map((item) => (
+            <button key={item.name} type="button" className="bar-row cat-row" onClick={() => setCategory(category === item.name ? "Tous" : item.name)} aria-pressed={category === item.name}>
+              <span>{item.name}</span>
+              <strong>{item.count}</strong>
+              <div className="bar" aria-hidden="true"><span style={{ width: `${(item.count / maxCategory) * 100}%` }} /></div>
+            </button>
+          ))}
+        </section>
+      </div>}
       <div className="toolbar">
         <input className="search" type="search" aria-label="Filtrer les produits" placeholder="Nom ou code-barres" value={query} onChange={(event) => setQuery(event.target.value)} />
         <select aria-label="Trier" value={sort} onChange={(event) => setSort(event.target.value as Sort)} style={{ minHeight: 36, borderRadius: "var(--r-sm)", border: "1px solid var(--line)", padding: "0 8px" }}>
@@ -86,15 +176,12 @@ export function ProductsPage() {
           <button key={item} type="button" className={item === category ? "chip on" : "chip"} onClick={() => setCategory(item)}>{item}</button>
         ))}
       </div>
-      <div className="chips chips-wrap" aria-label="État du stock" style={{ marginTop: 6 }}>
-        <button type="button" className={status === "all" ? "chip on" : "chip"} onClick={() => setStatus("all")}>Tous</button>
-        <button type="button" className={status === "out" ? "chip on" : "chip"} onClick={() => setStatus("out")}>Ruptures ({outCount})</button>
-        <button type="button" className={status === "low" ? "chip on" : "chip"} onClick={() => setStatus("low")}>Stock bas ({lowCount})</button>
-      </div>
       <div className="product-list" style={{ marginTop: 12 }}>
         {visible.length === 0 && <p className="muted">Aucun produit ne correspond.</p>}
-        {visible.map((product) => {
+        {shown.map((product) => {
           const state = stockStatus(product);
+          const sold = overview.soldWeek.get(product.id) ?? 0;
+          const fill = Math.min(100, Math.round((Math.max(product.stockBase, 0) / Math.max(product.lowStockThreshold * 3, 1)) * 100));
           return (
             <article key={product.id} className="product-card">
               <h3>{owner ? <Link to={`/produits/${product.id}`}>{product.name}</Link> : product.name}</h3>
@@ -105,10 +192,25 @@ export function ProductsPage() {
                 {state === "low" && <span className="badge warn">Stock bas</span>}
                 {owner && isBelowCost(product) && <> <span className="badge danger" title={`Coût moyen : ${formatFcfa(product.avgCost)} / ${product.baseUnitName}`}>Prix ≤ coût</span></>}
               </p>
+              <div className="gauge" aria-hidden="true"><span className={state} style={{ width: `${fill}%` }} /></div>
+              {sold > 0 && <p className="meta sold">{formatQtyUnit(sold, product.baseUnitName)} vendus en 7 j</p>}
             </article>
           );
         })}
       </div>
+      {visible.length > 12 && (
+        <nav className="pager" aria-label="Pagination">
+          <span className="muted">{from + 1}–{from + shown.length} sur {visible.length}</span>
+          <div className="pager-ctl">
+            <button type="button" onClick={() => setPage(current - 1)} disabled={current === 0} aria-label="Page précédente">‹</button>
+            <span>Page {current + 1} / {pages}</span>
+            <button type="button" onClick={() => setPage(current + 1)} disabled={current >= pages - 1} aria-label="Page suivante">›</button>
+          </div>
+          <select aria-label="Produits par page" value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}>
+            {[12, 24, 48, 96].map((size) => <option key={size} value={size}>{size} / page</option>)}
+          </select>
+        </nav>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db/db";
@@ -12,12 +12,15 @@ import { Onboarding } from "./ui/Onboarding";
 import { PinLock } from "./ui/PinLock";
 import { ProductFormPage, ProductsPage } from "./ui/Products";
 import { SalePage } from "./ui/Sale";
+import { SalesHistoryPage } from "./ui/SalesHistory";
 import { ReportsPage } from "./ui/Reports";
 import { SellersPage } from "./ui/Sellers";
 import { SettingsPage } from "./ui/Settings";
 import { StockPage } from "./ui/Stock";
 import { readSessionId, SessionProvider, writeSessionId } from "./ui/session";
 import { SyncProvider } from "./ui/sync-context";
+import { cacheLogo, readCachedLogo } from "./ui/logoCache";
+import { Mark } from "./ui/icons";
 
 export default function App() {
   const ready = useLiveQuery(async () => {
@@ -26,10 +29,18 @@ export default function App() {
   }, []);
   const [sellerId, setSellerId] = useState<string | null>(() => readSessionId());
 
+  const loaded = ready !== undefined;
+  const logo = ready?.settings?.logo;
+  useEffect(() => {
+    if (loaded) cacheLogo(logo);
+  }, [loaded, logo]);
+
   if (!ready) {
+    const cached = readCachedLogo();
     return (
       <div className="splash">
         <div>
+          {cached && <Mark logo={cached} large />}
           <strong className="wordmark" style={{ fontSize: "2.4rem" }}>Boutik-Vinker</strong>
           <p className="lede">Ouverture de la caisse…</p>
         </div>
@@ -58,6 +69,7 @@ export default function App() {
             <Route element={<Layout />}>
               <Route index element={<DashboardPage />} />
               <Route path="vente" element={<SalePage />} />
+              <Route path="ventes" element={<SalesHistoryPage />} />
               <Route path="produits" element={<ProductsPage />} />
               <Route path="produits/nouveau" element={<ProductFormPage />} />
               <Route path="produits/import" element={<ImportProductsPage />} />
