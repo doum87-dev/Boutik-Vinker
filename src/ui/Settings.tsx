@@ -26,7 +26,10 @@ function toLogo(file: File): Promise<string> {
     const img = new Image();
     img.onload = () => {
       const size = 192;
-      const side = Math.min(img.width, img.height);
+      // The whole picture is kept (no cropping): it is fitted in the square and centred.
+      const scale = Math.min(size / img.width, size / img.height);
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = size;
       const ctx = canvas.getContext("2d");
@@ -35,7 +38,7 @@ function toLogo(file: File): Promise<string> {
         reject(new Error("Image illisible."));
         return;
       }
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      ctx.drawImage(img, 0, 0, img.width, img.height, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h);
       resolve(canvas.toDataURL("image/webp", 0.85));
     };
     img.onerror = () => {

@@ -844,3 +844,10 @@ a.kpi { text-decoration: none; }
 }
 .ticket-badges { display: flex; gap: 4px; justify-content: flex-end; }
 .show-blocks { margin: 2px 0 8px; }
+
+/* Écran du code PIN : le logo de la boutique est bien visible. */
+.pin-gate { text-align: center; }
+.pin-gate > .mark { display: block; width: 120px; height: 120px; margin: 0 auto 10px; border-radius: var(--r-lg); object-fit: contain; }
+.pin-gate .kicker { margin-top: 2px; }
+.pin-gate .lede { margin-bottom: 4px; }
+@media (max-width: 480px) { .pin-gate > .mark { width: 96px; height: 96px; } }

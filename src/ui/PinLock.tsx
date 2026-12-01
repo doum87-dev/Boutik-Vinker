@@ -64,7 +64,7 @@ export function PinLock({ sellers, storeName, logo, onEnter }: { sellers: Seller
 
   return (
     <main className="gate">
-      <div className="gate-card">
+      <div className="gate-card pin-gate">
         <Mark logo={logo} />
         <p className="kicker">{storeName}</p>
         <h1>{showAll ? "Qui est à la caisse ?" : `Bonjour ${hinted?.name}`}</h1>
