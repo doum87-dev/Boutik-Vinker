@@ -1,12 +1,15 @@
 import type { Table } from "dexie";
 import { applyOperation, compareOps, customerBalance, customerBalances, emptyState, INCREMENTAL_TYPES, reduceAll } from "../domain/reduce";
 import { createId } from "../domain/id";
+import { loanBalances, validateLedgerEntry, validateLedgerVoid } from "../domain/ledger";
 import { aggregateBase, assertEnoughStock, StockError } from "../domain/stock";
 import { toBaseQuantity } from "../domain/units";
 import type {
   AppState,
   Customer,
   DayClosing,
+  LedgerEntryInput,
+  LedgerVoidInput,
   ProductInput,
   Repayment,
   Sale,
@@ -79,6 +82,7 @@ const PROJECTIONS = [
   { key: "adjustments", table: db.stockAdjustments },
   { key: "closings", table: db.dayClosings },
   { key: "repayments", table: db.repayments },
+  { key: "ledger", table: db.ledger },
   { key: "sellers", table: db.sellers },
   { key: "lots", table: db.lots },
 ] as unknown as { key: Exclude<keyof AppState, "settings">; table: Table<Row, string> }[];
@@ -231,13 +235,15 @@ export async function commitOperation(op: SyncOperation): Promise<void> {
     if (op.type === "sale.create") await assertSaleInTransaction(op.payload as SaleInput);
     if (op.type === "sale.void") await assertVoidInTransaction(op.payload as SaleVoidInput);
     if (op.type === "repayment.create") await assertRepaymentInTransaction(op.payload as Repayment);
+    if (op.type === "ledger.create") await assertLedgerInTransaction(op.payload as LedgerEntryInput);
+    if (op.type === "ledger.void") await assertLedgerVoidInTransaction(op.payload as LedgerVoidInput);
     if (op.type === "stock.adjustment") await assertAdjustmentInTransaction(op.payload as StockAdjustmentInput);
     await appendAndProject([op]);
   });
 }
 
 function writeTables() {
-  return [db.operations, db.products, db.sales, db.stockEntries, db.customers, db.suppliers, db.stockAdjustments, db.dayClosings, db.repayments, db.sellers, db.settings, db.lots, db.meta];
+  return [db.operations, db.products, db.sales, db.stockEntries, db.customers, db.suppliers, db.stockAdjustments, db.dayClosings, db.repayments, db.ledger, db.sellers, db.settings, db.lots, db.meta];
 }
 
 const BATCH_TYPES = new Set<SyncOperation["type"]>(["product.upsert", "stock.entry", "stock.cost", "stock.adjustment", "day.close", "supplier.upsert", "customer.upsert", "seller.upsert", "settings.upsert"]);
@@ -302,6 +308,31 @@ async function assertVoidInTransaction(input: SaleVoidInput): Promise<void> {
   }
 }
 
+async function assertLedgerInTransaction(input: LedgerEntryInput): Promise<void> {
+  const message = validateLedgerEntry(input);
+  if (message) throw new Error(message);
+  await assertOwnerActing(input.sellerId, "enregistrer une dépense, un apport ou un prêt");
+  if (input.kind === "loan_payment") {
+    const loan = (await currentState()).ledger[input.loanId ?? ""];
+    if (!loan || loan.kind !== "loan" || loan.voided) throw new Error("Prêt introuvable.");
+    const balance = loanBalances(Object.values((await currentState()).ledger)).find((item) => item.loan.id === loan.id);
+    if (balance && input.amount > balance.remaining) throw new Error("Le remboursement dépasse ce qui reste à payer sur ce prêt.");
+  }
+}
+
+async function assertLedgerVoidInTransaction(input: LedgerVoidInput): Promise<void> {
+  const message = validateLedgerVoid(input);
+  if (message) throw new Error(message);
+  await assertOwnerActing(input.sellerId, "annuler une ligne de dépenses");
+  const state = await currentState();
+  const entry = state.ledger[input.entryId];
+  if (!entry) throw new Error("Ligne introuvable.");
+  if (entry.voided) throw new Error("Cette ligne est déjà annulée.");
+  if (entry.kind === "loan" && loanBalances(Object.values(state.ledger)).find((item) => item.loan.id === entry.id)?.paid) {
+    throw new Error("Ce prêt a déjà été remboursé en partie : annulez d'abord ses remboursements.");
+  }
+}
+
 async function assertAdjustmentInTransaction(input: StockAdjustmentInput): Promise<void> {
   const message = validateAdjustment(input);
   if (message) throw new Error(message);
@@ -328,6 +359,7 @@ export async function writeProjections(state: AppState): Promise<void> {
   await db.stockAdjustments.clear();
   await db.dayClosings.clear();
   await db.repayments.clear();
+  await db.ledger.clear();
   await db.sellers.clear();
   await db.settings.clear();
   await db.lots.clear();
@@ -339,6 +371,7 @@ export async function writeProjections(state: AppState): Promise<void> {
   const adjustments = Object.values(state.adjustments);
   const closings = Object.values(state.closings);
   const repayments = Object.values(state.repayments);
+  const ledger = Object.values(state.ledger);
   const sellers = Object.values(state.sellers);
   const lots = Object.values(state.lots);
   if (products.length) await db.products.bulkAdd(products);
@@ -349,6 +382,7 @@ export async function writeProjections(state: AppState): Promise<void> {
   if (adjustments.length) await db.stockAdjustments.bulkAdd(adjustments);
   if (closings.length) await db.dayClosings.bulkAdd(closings);
   if (repayments.length) await db.repayments.bulkAdd(repayments);
+  if (ledger.length) await db.ledger.bulkAdd(ledger);
   if (sellers.length) await db.sellers.bulkAdd(sellers);
   if (lots.length) await db.lots.bulkAdd(lots);
   if (state.settings) await db.settings.put(state.settings);
@@ -560,6 +594,15 @@ export async function saveSale(input: SaleInput): Promise<void> {
 /** Cancels a sale or takes the goods back. Owner only; the sale stays in the log, marked as cancelled. */
 export async function saveSaleVoid(input: SaleVoidInput): Promise<void> {
   await commitOperation(op("sale.void", input, input.createdAt, input.id));
+}
+
+/** A charge, money put in, a loan or a loan instalment. Owner only. */
+export async function saveLedgerEntry(input: LedgerEntryInput): Promise<void> {
+  await commitOperation(op("ledger.create", input, input.createdAt, input.id));
+}
+
+export async function saveLedgerVoid(input: LedgerVoidInput): Promise<void> {
+  await commitOperation(op("ledger.void", input, input.createdAt, input.id));
 }
 
 export async function saveRepayment(input: Repayment): Promise<void> {

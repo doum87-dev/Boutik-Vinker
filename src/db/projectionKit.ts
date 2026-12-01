@@ -5,7 +5,7 @@ import { db } from "./db";
 import { resetProjectionCache } from "./repository";
 
 /** Test helpers: compare the stored projections with a full replay of the log. */
-export const allTables = () => [db.operations, db.products, db.sales, db.stockEntries, db.stockAdjustments, db.dayClosings, db.repayments, db.customers, db.sellers, db.settings, db.suppliers, db.lots, db.meta];
+export const allTables = () => [db.operations, db.products, db.sales, db.stockEntries, db.stockAdjustments, db.dayClosings, db.repayments, db.ledger, db.customers, db.sellers, db.settings, db.suppliers, db.lots, db.meta];
 
 export async function clearAll(): Promise<void> {
   resetProjectionCache();
@@ -30,6 +30,7 @@ export async function tablesState(): Promise<AppState> {
     closings: await byId(db.dayClosings.toArray()),
     sales: await byId(db.sales.toArray()),
     repayments: await byId(db.repayments.toArray()),
+    ledger: await byId(db.ledger.toArray()),
     lots: await byId(db.lots.toArray()),
   };
 }

@@ -12,6 +12,7 @@ export function MorePage() {
     owner ? { to: "/vendeurs", title: "Vendeurs" } : null,
     owner ? { to: "/reglages", title: "Réglages" } : null,
     owner ? { to: "/stock", title: "Stock" } : null,
+    owner ? { to: "/depenses", title: "Dépenses et fonds" } : null,
     owner ? { to: "/rapports", title: "Rapports" } : null,
     owner ? { to: "/pointage", title: "Pointage de fin de journée" } : null,
   ].filter((item): item is { to: string; title: string } => Boolean(item));

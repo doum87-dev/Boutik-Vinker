@@ -7,7 +7,7 @@ import { stockStatus } from "../domain/inventory";
 import { formatFcfa } from "../domain/money";
 import { formatQtyUnit } from "../domain/units";
 import { paymentLabel, type PaymentMethod, type Sale } from "../domain/types";
-import { useAllSales, useEntries, useLots, useProducts, useSellers } from "./hooks";
+import { useAllSales, useEntries, useLedger, useLots, useProducts, useSellers } from "./hooks";
 import { useManagerRights } from "./permissions";
 import { TicketCard } from "./TicketCard";
 import { VoidSaleDialog } from "./VoidSale";
@@ -30,6 +30,7 @@ export function DashboardPage() {
   const sales = useAllSales() ?? [];
   const canVoid = useManagerRights();
   const [voiding, setVoiding] = useState<Sale | null>(null);
+  const ledger = useLedger();
   const lots = useLots() ?? [];
   const sellers = useSellers() ?? [];
   const [period, setPeriod] = useState<Period>("today");
@@ -42,11 +43,12 @@ export function DashboardPage() {
         products,
         lots,
         sellers,
+        ledger: owner ? ledger : undefined,
         period,
         expiryAlertDays: settings?.expiryAlertDays ?? 7,
         sellerId: owner ? sellerFilter || null : seller.id,
       }),
-    [sales, products, lots, sellers, period, settings?.expiryAlertDays, owner, sellerFilter, seller.id],
+    [sales, products, lots, sellers, ledger, period, settings?.expiryAlertDays, owner, sellerFilter, seller.id],
   );
   const recent = sales
     .filter((sale) => (owner && !sellerFilter ? true : sale.sellerId === (sellerFilter || seller.id)))
@@ -107,6 +109,12 @@ export function DashboardPage() {
         <div className="kpi"><span>Tickets</span><strong>{summary.saleCount}</strong><small>{summary.previous.saleCount} {previousLabel(period)}</small></div>
         <div className="kpi"><span>Panier moyen</span><strong>{formatFcfa(summary.averageBasket)}</strong><small>par ticket</small></div>
       </div>
+      {owner && !sellerFilter && (
+        <div className="kpi-row" aria-label="Dépenses et bénéfice net" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
+          <Link to="/depenses" className="kpi"><span>Dépenses</span><strong>{formatFcfa(summary.expenses.total)}</strong><small>{summary.expenses.byCategory[0]?.category ?? "Enregistrer une dépense"}</small></Link>
+          <section className="kpi" aria-label="Bénéfice net"><span>Bénéfice net</span><strong>{formatFcfa(summary.netProfit)}</strong><Delta now={summary.netProfit} before={summary.previousNetProfit} period={period} /></section>
+        </div>
+      )}
       {owner && (summary.discountTotal > 0 || summary.voidedCount > 0) && (
         <div className="kpi-row" aria-label="Remises et annulations">
           {summary.discountTotal > 0 && <Link to="/ventes" className="kpi warn"><span>Remises accordées</span><strong>{formatFcfa(summary.discountTotal)}</strong><small>voir l'historique</small></Link>}

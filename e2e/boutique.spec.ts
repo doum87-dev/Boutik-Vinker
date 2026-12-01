@@ -55,7 +55,7 @@ test("parcours stock, vente et tableau de bord", async ({ page }) => {
   await test.step("totaux du tableau de bord", async () => {
     await page.getByRole("link", { name: "Accueil" }).click();
     await expect(page.getByRole("region", { name: "Chiffre d'affaires" })).toContainText("1 000");
-    await expect(page.getByRole("region", { name: "Bénéfice" })).toContainText("400");
+    await expect(page.getByRole("region", { name: "Bénéfice", exact: true })).toContainText("400");
     await expect(page.getByRole("region", { name: "Encaissements" })).toContainText("Espèces");
     await expect(page.getByRole("region", { name: "Encaissements" })).toContainText("1 000");
   });
@@ -186,5 +186,56 @@ test("les codes ont 6 chiffres et le blocage après des erreurs survit au rechar
     await press("258014");
     await expect(page.getByRole("heading", { name: /, Awa/ })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("boutik-vinker-pin-lock"))).toBeNull();
+  });
+});
+
+test("le gérant enregistre une dépense, un prêt, et le bénéfice net suit", async ({ page }) => {
+  await onboard(page, "Supérette Dépenses");
+  await page.goto("/#/depenses");
+  await expect(page.getByRole("heading", { name: "Dépenses et fonds" })).toBeVisible();
+
+  await test.step("une dépense en espèces", async () => {
+    await page.getByRole("button", { name: "+ Dépense" }).click();
+    await page.getByLabel("Montant (FCFA)").fill("15000");
+    await page.getByLabel("Catégorie", { exact: true }).selectOption("Salaires");
+    await page.getByLabel("Description").fill("Salaire d'Awa");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Résumé" })).toContainText("15 000");
+    await expect(page.getByRole("region", { name: "Journal" })).toContainText("Salaires · Salaire d'Awa");
+  });
+
+  await test.step("un prêt reçu, puis une échéance", async () => {
+    await page.getByRole("button", { name: "+ Prêt reçu" }).click();
+    await page.getByLabel("Montant (FCFA)").fill("100000");
+    await page.getByLabel("Prêteur").fill("Tonton Moussa");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await page.getByRole("button", { name: /Rembourser · reste/ }).click();
+    await page.getByLabel("Montant (FCFA)").fill("30000");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Résumé" })).toContainText("70 000");
+  });
+
+  await test.step("annuler exige un motif", async () => {
+    await page.getByRole("region", { name: "Journal" }).locator("article").filter({ hasText: "Salaires" }).getByRole("button", { name: "Annuler" }).click();
+    const dialog = page.getByRole("dialog", { name: "Annuler cette ligne" });
+    await expect(dialog.getByRole("button", { name: "Annuler la ligne" })).toBeDisabled();
+    await dialog.getByLabel("Motif de l'annulation").fill("Erreur de saisie");
+    await dialog.getByRole("button", { name: "Annuler la ligne" }).click();
+    await expect(page.getByRole("region", { name: "Résumé" })).toContainText("Dépenses0");
+  });
+
+  await test.step("le pointage tient compte des mouvements de la journée", async () => {
+    await page.getByRole("button", { name: "+ Dépense" }).click();
+    await page.getByLabel("Montant (FCFA)").fill("2500");
+    await page.getByLabel("Description").fill("Transport");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await page.goto("/#/pointage");
+    await expect(page.getByText("Espèces").first()).toBeVisible();
+    await expect(page.getByText(/Dépenses|dépenses/).first()).toBeVisible();
+  });
+
+  await test.step("le bénéfice net est sur l'accueil", async () => {
+    await page.goto("/#/");
+    await expect(page.getByRole("region", { name: "Bénéfice net" })).toContainText("2 500");
   });
 });

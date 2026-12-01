@@ -38,6 +38,13 @@ describe("droits par type d'appareil", () => {
     expect(canPush("till", "sale.void", { id: "v", saleId: "s" })).toBe(false);
   });
 
+  test("dépenses, fonds et prêts sont réservés à un appareil gérant", () => {
+    for (const type of ["ledger.create", "ledger.void"]) {
+      expect(canPush("owner", type, { id: "x" })).toBe(true);
+      expect(canPush("till", type, { id: "x" })).toBe(false);
+    }
+  });
+
   test("une remise sur ticket ne vient pas d'une caisse", () => {
     expect(canPush("till", "sale.create", { id: "s", lines: [] })).toBe(true);
     expect(canPush("till", "sale.create", { id: "s", lines: [], discount: 0 })).toBe(true);

@@ -8,7 +8,7 @@ import { abidjanDateISO, addCalendarDays, formatDateFr, formatDateTimeFr } from 
 import { createId } from "../domain/id";
 import { formatFcfa } from "../domain/money";
 import { PAYMENT_METHODS, type DayClosing } from "../domain/types";
-import { useAllSales, useSales } from "./hooks";
+import { useAllSales, useLedger, useSales } from "./hooks";
 import { useSession } from "./session";
 
 export function DayClosePage() {
@@ -16,6 +16,7 @@ export function DayClosePage() {
   const sales = useSales() ?? [];
   const allSales = useAllSales() ?? [];
   const repayments = useLiveQuery(() => db.repayments.toArray(), []) ?? [];
+  const ledger = useLedger() ?? [];
   const closings = useLiveQuery(() => db.dayClosings.toArray(), []) ?? [];
   const [date, setDate] = useState(abidjanDateISO());
   const [counted, setCounted] = useState<Record<string, string>>({});
@@ -25,10 +26,11 @@ export function DayClosePage() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const totals = useMemo(() => dayTotals(sales, repayments, date), [sales, repayments, date]);
+  const totals = useMemo(() => dayTotals(sales, repayments, date, ledger), [sales, repayments, date, ledger]);
   if (seller.role !== "owner") return <p>Le pointage est réservé au gérant.</p>;
 
   const previous = closings.filter((closing) => closing.date === date).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
+  const dayLedger = ledger.filter((entry) => !entry.voided && entry.date === date);
   const active = totals.methods.filter((method) => method.expected > 0 || method.count > 0);
   const countedNumber = (id: string): number | null => {
     const text = (counted[id] ?? "").trim().replace(/\s/g, "");
@@ -162,6 +164,11 @@ export function DayClosePage() {
             </div>
           ))}
         </section>
+      )}
+      {dayLedger.length > 0 && (
+        <p className="muted" style={{ margin: "6px 0" }}>
+          Le montant attendu tient compte de {dayLedger.length} mouvement{dayLedger.length > 1 ? "s" : ""} de la journée : dépenses et remboursements de prêts en moins, fonds injectés et prêts reçus en plus. <Link to="/depenses">Voir</Link>
+        </p>
       )}
       {active.length === 0 && <p className="muted">Aucun encaissement le {formatDateFr(date)}.</p>}
       {active.length > 0 && (

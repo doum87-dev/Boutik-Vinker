@@ -39,6 +39,11 @@ describe("ce qu'une caisse a le droit de lire", () => {
     expect(JSON.stringify(sent)).not.toContain("5678");
   });
 
+  test("les dépenses, fonds et prêts ne sont jamais envoyés à une caisse", () => {
+    expect(redactForTill(op("ledger.create", { id: "x", amount: 5000 }))).toBeNull();
+    expect(redactForTill(op("ledger.void", { id: "v", entryId: "x" }))).toBeNull();
+  });
+
   test("les autres opérations passent sans changement", () => {
     for (const type of ["sale.create", "product.upsert", "settings.upsert", "sale.void", "customer.upsert"]) {
       const original = op(type, { id: "x", total: 100 });

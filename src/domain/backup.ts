@@ -35,6 +35,8 @@ const KNOWN_TYPES: Record<OperationType, true> = {
   "sale.create": true,
   "sale.void": true,
   "repayment.create": true,
+  "ledger.create": true,
+  "ledger.void": true,
 };
 
 export function buildBackup(operations: SyncOperation[], shopName: string, now: Date = new Date()): Backup {

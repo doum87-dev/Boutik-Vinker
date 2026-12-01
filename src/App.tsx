@@ -5,6 +5,7 @@ import { db } from "./db/db";
 import { CreditPage } from "./ui/Credit";
 import { DashboardPage } from "./ui/Dashboard";
 import { DayClosePage } from "./ui/DayClose";
+import { ExpensesPage } from "./ui/Expenses";
 import { ImportProductsPage } from "./ui/ImportProducts";
 import { Layout } from "./ui/Layout";
 import { MorePage } from "./ui/More";
@@ -76,6 +77,7 @@ export default function App() {
               <Route path="produits/:id" element={<ProductFormPage />} />
               <Route path="stock" element={<StockPage />} />
               <Route path="credit" element={<CreditPage />} />
+              <Route path="depenses" element={<ExpensesPage />} />
               <Route path="rapports" element={<ReportsPage />} />
               <Route path="pointage" element={<DayClosePage />} />
               <Route path="vendeurs" element={<SellersPage />} />

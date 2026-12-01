@@ -53,3 +53,8 @@ export function useSuppliers() {
 export function useAdjustments() {
   return useLiveQuery(() => db.stockAdjustments.toArray(), []);
 }
+
+/** The shop's expenses, funds and loans, cancelled lines included. The owner's screens only. */
+export function useLedger() {
+  return useLiveQuery(() => db.ledger.toArray(), []);
+}

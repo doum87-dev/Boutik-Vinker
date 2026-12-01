@@ -1,6 +1,7 @@
 import { abidjanDateISO, daysUntil, inPeriod, periodRange, previousRange, type Period } from "./dates";
+import { summarizeExpenses, type ExpenseSummary } from "./ledger";
 import { isLowStock } from "./stock";
-import type { Lot, PaymentMethod, Product, Sale, Seller } from "./types";
+import type { LedgerEntry, Lot, PaymentMethod, Product, Sale, Seller } from "./types";
 
 export interface PaymentTotal {
   method: PaymentMethod;
@@ -43,7 +44,12 @@ export interface DashboardSummary {
   revenue: number;
   profit: number;
   /** Revenue, profit and ticket count of the same stretch of the previous period. */
-  previous: { revenue: number; profit: number; saleCount: number };
+  previous: { revenue: number; profit: number; saleCount: number; expenses: number };
+  /** Charges of the period (rent, wages…). Always 0 for a seller's own view. */
+  expenses: ExpenseSummary;
+  /** Profit on the goods sold, minus the charges. */
+  netProfit: number;
+  previousNetProfit: number;
   averageBasket: number;
   buckets: TimeBucket[];
   cost: number;
@@ -65,6 +71,8 @@ export function summarize(input: {
   products: Product[];
   lots: Lot[];
   sellers: Seller[];
+  /** Ledger lines, for the owner's overall view only. */
+  ledger?: LedgerEntry[];
   period: Period;
   now?: Date;
   expiryAlertDays: number;
@@ -130,13 +138,18 @@ export function summarize(input: {
   }
 
   const prevRange = previousRange(input.period, now);
-  const prev = { revenue: 0, profit: 0, saleCount: 0 };
+  const prev = { revenue: 0, profit: 0, saleCount: 0, expenses: 0 };
   for (const sale of input.sales) {
     if (sale.voided || !inPeriod(sale.createdAt, prevRange) || (input.sellerId && sale.sellerId !== input.sellerId)) continue;
     prev.revenue += sale.total;
     prev.profit += sale.profit;
     prev.saleCount += 1;
   }
+
+  // Charges belong to the shop, not to a seller: a filtered view shows none.
+  const ledger = input.sellerId ? [] : input.ledger ?? [];
+  const expenses = summarizeExpenses(ledger, range);
+  prev.expenses = summarizeExpenses(ledger, prevRange).total;
 
   const expiring = input.lots
     .filter((lot) => lot.expiryDate && lot.remainingBase > 0)
@@ -148,6 +161,9 @@ export function summarize(input: {
     revenue,
     profit,
     previous: prev,
+    expenses,
+    netProfit: profit - expenses.total,
+    previousNetProfit: prev.profit - prev.expenses,
     averageBasket: sales.length ? Math.round(revenue / sales.length) : 0,
     buckets: buildBuckets(sales, input.period, now),
     cost,

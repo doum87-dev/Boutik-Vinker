@@ -33,7 +33,9 @@ export type OperationType =
   | "supplier.upsert"
   | "sale.create"
   | "sale.void"
-  | "repayment.create";
+  | "repayment.create"
+  | "ledger.create"
+  | "ledger.void";
 
 export interface SyncOperation<T = unknown> {
   id: string;
@@ -295,6 +297,42 @@ export interface Repayment {
   sellerName: string;
 }
 
+/** What a ledger line is: a charge, money put in by the owner, a loan received, or a loan instalment paid back. */
+export type LedgerKind = "expense" | "capital" | "loan" | "loan_payment";
+
+export interface LedgerEntryInput {
+  id: string;
+  createdAt: string;
+  /** The day the money moved (YYYY-MM-DD, Abidjan), which may be earlier than the day it was typed in. */
+  date: string;
+  kind: LedgerKind;
+  amount: number;
+  paymentMethod: CashMethod;
+  /** Expense category; empty for the other kinds. */
+  category: string;
+  label: string;
+  /** Who was paid (expense, instalment) or who lent / put the money in (loan, capital). */
+  party: string;
+  /** For a loan_payment: the loan it pays back. */
+  loanId?: string;
+  sellerId: string;
+  sellerName: string;
+}
+
+export interface LedgerVoidInput {
+  id: string;
+  createdAt: string;
+  entryId: string;
+  reason: string;
+  sellerId: string;
+  sellerName: string;
+}
+
+export interface LedgerEntry extends LedgerEntryInput {
+  /** Set once cancelled: a cancelled line counts for nothing but stays visible. */
+  voided?: { id: string; at: string; reason: string; byId: string; byName: string };
+}
+
 export interface Lot {
   id: string;
   productId: string;
@@ -316,6 +354,7 @@ export interface AppState {
   closings: Record<string, DayClosing>;
   sales: Record<string, Sale>;
   repayments: Record<string, Repayment>;
+  ledger: Record<string, LedgerEntry>;
   lots: Record<string, Lot>;
 }
 

@@ -1,4 +1,5 @@
-import { PAYMENT_METHODS, type CashMethod, type Repayment, type Sale } from "./types";
+import { ledgerDirection } from "./ledger";
+import { PAYMENT_METHODS, type CashMethod, type LedgerEntry, type Repayment, type Sale } from "./types";
 
 export interface MethodTotal {
   method: CashMethod;
@@ -21,10 +22,11 @@ export function isMobileMethod(method: string): method is CashMethod {
 }
 
 /**
- * What came in on a day, per payment method: paid sales, plus credit repayments.
+ * What should be in the till or the mobile account at the end of a day, per payment method: paid sales,
+ * credit repayments, plus the ledger (money put in or borrowed counts, expenses and loan instalments are taken out).
  * Credit sales bring nothing in. The day is the date of the creation timestamp (Abidjan is UTC+0).
  */
-export function dayTotals(sales: Sale[], repayments: Repayment[], date: string): DayTotals {
+export function dayTotals(sales: Sale[], repayments: Repayment[], date: string, ledger: LedgerEntry[] = []): DayTotals {
   const totals = new Map<CashMethod, MethodTotal>(PAYMENT_METHODS.map((method) => [method.id, { method: method.id, expected: 0, count: 0 }]));
   const mobileSales: Sale[] = [];
   for (const sale of sales) {
@@ -41,6 +43,13 @@ export function dayTotals(sales: Sale[], repayments: Repayment[], date: string):
     if (!entry) continue;
     entry.expected += repayment.amount;
     entry.count += 1;
+  }
+  for (const entry of ledger) {
+    if (entry.voided || entry.date !== date) continue;
+    const total = totals.get(entry.paymentMethod);
+    if (!total) continue;
+    total.expected += ledgerDirection(entry.kind) * entry.amount;
+    total.count += 1;
   }
   mobileSales.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   return { date, methods: [...totals.values()], mobileSales };

@@ -2,6 +2,7 @@ import Dexie, { type Table } from "dexie";
 import type {
   Customer,
   DayClosing,
+  LedgerEntry,
   Lot,
   Product,
   Repayment,
@@ -28,6 +29,7 @@ export class BoutikDB extends Dexie {
   stockAdjustments!: Table<StockAdjustment, string>;
   dayClosings!: Table<DayClosing, string>;
   repayments!: Table<Repayment, string>;
+  ledger!: Table<LedgerEntry, string>;
   sellers!: Table<Seller, string>;
   settings!: Table<Settings, string>;
   lots!: Table<Lot, string>;
@@ -51,6 +53,7 @@ export class BoutikDB extends Dexie {
     this.version(2).stores({ suppliers: "id, name" });
     this.version(3).stores({ stockAdjustments: "id, productId, createdAt, reason" });
     this.version(4).stores({ dayClosings: "id, date" });
+    this.version(5).stores({ ledger: "id, date, kind" });
   }
 }
 
@@ -65,6 +68,7 @@ export const projectionTables = [
   db.stockAdjustments,
   db.dayClosings,
   db.repayments,
+  db.ledger,
   db.sellers,
   db.settings,
   db.lots,

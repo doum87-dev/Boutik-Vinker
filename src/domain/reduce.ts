@@ -1,3 +1,4 @@
+import { validateLedgerEntry } from "./ledger";
 import { lineCostFromAverage, receiveStock } from "./costing";
 import { lineRevenue } from "./money";
 import { consumeLots, DEFAULT_LOW_STOCK, effectiveThreshold } from "./stock";
@@ -6,6 +7,8 @@ import type {
   AppState,
   Customer,
   DayClosing,
+  LedgerEntryInput,
+  LedgerVoidInput,
   ProductInput,
   Repayment,
   Sale,
@@ -50,6 +53,7 @@ export function emptyState(): AppState {
     closings: {},
     sales: {},
     repayments: {},
+    ledger: {},
     lots: {},
   };
 }
@@ -77,6 +81,8 @@ export function reduceAll(ops: SyncOperation[]): AppState {
   for (const op of sorted) {
     if (!CATALOG.has(op.type)) applyMovement(state, op, costs, pendingVoids);
   }
+  // A ledger cancellation whose clock is slightly behind its line sorts before it: all of them are applied once the lines exist.
+  for (const op of sorted) if (op.type === "ledger.void") cancelLedger(state, op.payload as LedgerVoidInput);
   return state;
 }
 
@@ -168,9 +174,22 @@ function applyMovement(state: AppState, op: SyncOperation, costs: Map<string, nu
       state.repayments[repayment.id] = { ...repayment };
       return;
     }
+    case "ledger.create": {
+      const entry = op.payload as LedgerEntryInput;
+      if (!entry.id || state.ledger[entry.id] || validateLedgerEntry(entry)) return;
+      state.ledger[entry.id] = { ...entry };
+      return;
+    }
     default:
       return;
   }
+}
+
+function cancelLedger(state: AppState, input: LedgerVoidInput | null): void {
+  if (!input || typeof input !== "object" || !input.id || !input.entryId) return;
+  const entry = state.ledger[input.entryId];
+  if (!entry || entry.voided) return;
+  entry.voided = { id: input.id, at: input.createdAt, reason: String(input.reason ?? ""), byId: input.sellerId, byName: input.sellerName };
 }
 
 function applyStockEntry(state: AppState, rawInput: StockEntryInput, costs: Map<string, number>): void {
