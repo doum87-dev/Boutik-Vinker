@@ -94,7 +94,7 @@ export function DashboardPage() {
           <section className="hero-stat profit" aria-label="Bénéfice">
             <p>Bénéfice</p>
             <strong>{formatFcfa(summary.profit)}</strong>
-            <span>{summary.revenue > 0 ? `${Math.round((summary.profit / summary.revenue) * 100)} % de marge` : "Aucune vente"}</span>
+            {summary.revenue > 0 && <span>{Math.round((summary.profit / summary.revenue) * 100)} % de marge</span>}
             <Delta now={summary.profit} before={summary.previous.profit} period={period} />
           </section>
         ) : (
@@ -215,6 +215,14 @@ function peak(buckets: TimeBucket[]): string {
   return `${best.label} · ${formatFcfa(best.total)}`;
 }
 
+/** A label every `step` bars; the current bar gets its own only if it does not sit next to another label. */
+function showLabel(index: number, step: number, current: boolean): boolean {
+  if (index % step === 0) return true;
+  if (!current) return false;
+  const gap = Math.min(index % step, step - (index % step));
+  return gap >= 2;
+}
+
 function TimeChart({ buckets }: { buckets: TimeBucket[] }) {
   const max = Math.max(1, ...buckets.map((item) => item.total));
   // Show about eight labels so they never collide, whatever the number of bars.
@@ -226,7 +234,7 @@ function TimeChart({ buckets }: { buckets: TimeBucket[] }) {
           <div className="chart-bar-wrap">
             <div className={item.current ? "chart-bar now" : item.total > 0 ? "chart-bar" : "chart-bar empty"} style={{ height: `${item.total > 0 ? Math.max(4, (item.total / max) * 100) : 2}%` }} />
           </div>
-          <span className="chart-label">{index % step === 0 || item.current ? item.label : ""}</span>
+          <span className="chart-label">{showLabel(index, step, item.current) ? item.label : ""}</span>
         </div>
       ))}
     </div>

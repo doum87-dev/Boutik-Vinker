@@ -577,7 +577,8 @@ button.kpi { cursor: pointer; }
 @media (max-width: 899px) {
   body { font-size: 13px; letter-spacing: 0.2px; line-height: 1.35; }
   button { min-height: 36px; padding: 0 10px; }
-  .main { padding: 8px 10px calc(var(--nav) + 12px + env(safe-area-inset-bottom)); }
+  /* Application installée : la barre d'état du téléphone (heure, batterie) recouvre le haut de la page, on lui laisse sa place. */
+  .main { padding: calc(8px + env(safe-area-inset-top)) 10px calc(var(--nav) + 12px + env(safe-area-inset-bottom)); }
   :root { --nav: 52px; }
   .stripe { height: 3px; }
   .app { min-height: calc(100dvh - 3px); }
@@ -587,7 +588,9 @@ button.kpi { cursor: pointer; }
   .bottom-nav a svg { width: 18px; height: 18px; }
 
   .topbar { margin-bottom: 8px; gap: 6px; flex-wrap: nowrap; }
-  .topbar > div:first-child { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .topbar > div:first-child { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+  .topbar > div:last-child { flex: none; gap: 6px !important; }
+  .topbar > div:first-child strong { line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .mobile-brand { font-size: 0.9rem; }
   .who { display: none; }
   .topbar strong { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
@@ -646,7 +649,7 @@ button.kpi { cursor: pointer; }
   .alert, .ok-note { padding: 6px 8px; }
   .unit-card { padding: 8px; margin-bottom: 6px; }
 
-  .gate { padding: 12px 10px 20px; }
+  .gate { padding: calc(12px + env(safe-area-inset-top)) 10px 20px; }
   .pin-pad { gap: 5px; }
   .pin-pad button { min-height: 44px; font-size: 1.1rem; }
   .pin-dots { margin: 8px 0; }
@@ -851,3 +854,7 @@ a.kpi { text-decoration: none; }
 .pin-gate .kicker { margin-top: 2px; }
 .pin-gate .lede { margin-bottom: 4px; }
 @media (max-width: 480px) { .pin-gate > .mark { width: 96px; height: 96px; } }
+@media (max-width: 640px) {
+  .head-tools select { font-size: 0.8rem; min-height: 32px; padding: 3px 8px; border-radius: 8px; }
+  .head-tools .tabs button { font-size: 0.8rem; }
+}
