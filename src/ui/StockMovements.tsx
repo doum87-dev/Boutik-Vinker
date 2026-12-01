@@ -31,8 +31,8 @@ export function StockMovements({ products, entries, adjustments, sales }: { prod
 
   return (
     <div>
-      <div className="actions" style={{ marginBottom: 8, justifyContent: "space-between", alignItems: "center" }}>
-        <div className="chips" style={{ marginBottom: 0 }}>
+      <div className="actions movements-bar" style={{ marginBottom: 8, justifyContent: "space-between", alignItems: "center" }}>
+        <div className="chips chips-scroll" style={{ marginBottom: 0 }}>
         {FILTERS.map((item) => (
           <button key={item.id} type="button" className={filter === item.id ? "chip on" : "chip"} onClick={() => setFilter(item.id)}>
             {item.label}
@@ -54,7 +54,7 @@ export function StockMovements({ products, entries, adjustments, sales }: { prod
           <div>
             <strong>{item.productName}</strong>
             <div className="muted">
-              {formatDateTimeFr(item.at)} · {item.label}
+              <span className="d-long">{formatDateTimeFr(item.at)}</span><span className="d-short">{formatDateTimeFr(item.at).slice(0, 5)} {formatDateTimeFr(item.at).slice(-5)}</span> · {item.label}
               {item.detail ? ` · ${item.detail}` : ""} · {item.sellerName}
             </div>
           </div>

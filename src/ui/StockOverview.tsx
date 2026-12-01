@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { usePersistedFlag, wideScreen } from "./persisted";
 import { Link } from "react-router-dom";
 import { inventoryOverview, stockStatus, type StockStatus } from "../domain/inventory";
 import { formatFcfa } from "../domain/money";
@@ -15,6 +16,7 @@ const ORDER: Record<StockStatus, number> = { out: 0, low: 1, ok: 2 };
 export function StockOverview({ products }: { products: Product[] }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
+  const [showCategories, toggleCategories] = usePersistedFlag("boutik-stock-categories", wideScreen());
   const overview = useMemo(() => inventoryOverview(products), [products]);
   const costKnown = overview.value > 0;
   const partial = overview.unknownCost.length > 0;
@@ -63,9 +65,12 @@ export function StockOverview({ products }: { products: Product[] }) {
           {overview.unknownCost.length} produit{overview.unknownCost.length > 1 ? "s" : ""} en stock sans coût connu : {overview.unknownCost.length > 1 ? "non comptés" : "non compté"} dans le coût total. <Link to="/stock?onglet=entrees">Saisir les prix d'achat</Link>
         </p>
       )}
-      {overview.byCategory.length > 1 && (
+      {overview.byCategory.length > 1 && !showCategories && (
+        <button type="button" className="text-btn show-blocks" onClick={toggleCategories}>Afficher le coût du stock par catégorie</button>
+      )}
+      {overview.byCategory.length > 1 && showCategories && (
         <section className="card" aria-label="Coût du stock par catégorie" style={{ marginBottom: 10 }}>
-          <h3>Coût du stock par catégorie</h3>
+          <div className="row-between"><h3>Coût du stock par catégorie</h3><button type="button" className="text-btn" onClick={toggleCategories}>Masquer</button></div>
           {overview.byCategory.map((item) => (
             <div className="bar-row" key={item.name}>
               <span>{item.name}</span>
@@ -79,7 +84,7 @@ export function StockOverview({ products }: { products: Product[] }) {
         <ExcelButton rows={() => stockRows(rows)} sheet="Stock" file="stock" disabled={rows.length === 0} title="Exporte les produits affichés (selon le filtre) au format Excel" />
         <input className="search" type="search" aria-label="Filtrer les produits" placeholder="Filtrer" value={query} onChange={(event) => setQuery(event.target.value)} />
       </div>
-      <div className="chips" style={{ marginBottom: 8 }}>
+      <div className="chips chips-scroll" style={{ marginBottom: 8 }}>
         {(["all", "out", "low"] as const).map((item) => (
           <button key={item} type="button" className={filter === item ? "chip on" : "chip"} onClick={() => setFilter(item)}>
             {item === "all" ? "Tous" : item === "out" ? "Ruptures" : "Stock bas"}
