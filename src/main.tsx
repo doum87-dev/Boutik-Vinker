@@ -1,12 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
-import "@fontsource/sora/400.css";
-import "@fontsource/sora/500.css";
-import "@fontsource/sora/600.css";
-import "@fontsource/sora/700.css";
-import "@fontsource/sora/800.css";
-import { rebuildProjections } from "./db/repository";
+import { ensureProjections } from "./db/repository";
 import { captureServerFromLocation } from "./sync/config";
 import { isIosBrowser, isStandalone } from "./sync/installFirst";
 import { enrollPendingInvite } from "./sync/enrollment";
@@ -26,7 +21,7 @@ if (!root) throw new Error("Racine introuvable");
 
 void enrollPendingInvite()
   .catch(() => undefined)
-  .then(() => rebuildProjections())
+  .then(() => ensureProjections())
   .catch(() => undefined)
   .finally(() => {
     createRoot(root).render(

@@ -55,11 +55,20 @@ export function normalizeCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+function hasDiscount(payload: unknown): boolean {
+  const discount = payload && typeof payload === "object" ? (payload as { discount?: unknown }).discount : undefined;
+  return discount !== undefined && discount !== null && discount !== 0;
+}
+
 /** What a device may push. A till sells; only an owner device changes the shop. */
 const TILL_TYPES = new Set(["sale.create", "repayment.create", "customer.upsert"]);
 
-export function canPush(role: DeviceRole, type: string): boolean {
-  return role === "owner" || TILL_TYPES.has(type);
+export function canPush(role: DeviceRole, type: string, payload?: unknown): boolean {
+  if (role === "owner") return true;
+  if (!TILL_TYPES.has(type)) return false;
+  // Cancelling a sale ("sale.void") is not in TILL_TYPES, and a till may not grant a discount either: both are the owner's.
+  if (type === "sale.create" && hasDiscount(payload)) return false;
+  return true;
 }
 
 export interface Device {

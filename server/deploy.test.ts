@@ -26,6 +26,26 @@ describe("fichiers de déploiement", () => {
     expect(read("vite.config.ts")).toMatch(/navigateFallbackDenylist:\s*\[\/\^\\\/admin\/\]/);
   });
 
+  test("la politique de sécurité de l'application n'autorise que ses propres scripts", () => {
+    const policy = read("deploy/Caddyfile").match(/header Content-Security-Policy "([^"]+)"/)?.[1] ?? "";
+    expect(policy, "Content-Security-Policy absente du Caddyfile").not.toBe("");
+    const directives = Object.fromEntries(policy.split("; ").map((part) => [part.split(" ")[0], part.split(" ").slice(1)]));
+    expect(directives["default-src"]).toEqual(["'self'"]);
+    expect(directives["script-src"]).toEqual(["'self'"]); // ni 'unsafe-inline' ni 'unsafe-eval' ni domaine tiers
+    expect(directives["connect-src"]).toEqual(["'self'"]);
+    expect(directives["object-src"]).toEqual(["'none'"]);
+    expect(directives["frame-ancestors"]).toEqual(["'none'"]);
+    expect(directives["base-uri"]).toEqual(["'self'"]);
+    expect(policy).not.toMatch(/unsafe-eval|\*|https?:/);
+  });
+
+  test("la page d'accueil n'a aucun script écrit dans la page ni ressource d'un autre site (la politique les bloquerait)", () => {
+    const html = read("index.html");
+    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>\s*\S/);
+    expect(html).not.toMatch(/\son[a-z]+\s*=\s*["']/i);
+    expect(html).not.toMatch(/(?:src|href)=["']https?:/i);
+  });
+
   test("toutes les variables du compose figurent dans le modèle .env.example", () => {
     const compose = read("deploy/docker-compose.yml");
     const names = new Set([...compose.matchAll(/\$\{([A-Z_]+)[:}-]/g)].map((match) => match[1]));

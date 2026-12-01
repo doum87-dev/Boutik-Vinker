@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { checkAdminKey, computeAlerts, type ShopOverview } from "./admin.ts";
 
@@ -71,5 +72,29 @@ describe("alertes de la tour de contrôle", () => {
   test("une boutique suspendue est indiquée sans fausse alerte d'inactivité", () => {
     const alerts = computeAlerts([shop({ suspended: true, lastActivity: "2026-11-01T10:00:00Z" })], NOW);
     expect(alerts.map((alert) => alert.level)).toEqual(["info"]);
+  });
+});
+
+describe("politique de sécurité de la page d'administration", () => {
+  const html = readFileSync(new URL("./admin.html", import.meta.url), "utf8");
+
+  test("le script de la page est autorisé par son empreinte, sans 'unsafe-inline'", async () => {
+    const { adminCsp } = await import("./csp.ts");
+    const { createHash } = await import("node:crypto");
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+    expect(script.length).toBeGreaterThan(100);
+    const policy = adminCsp(html);
+    const scriptSrc = policy.split("; ").find((part) => part.startsWith("script-src")) ?? "";
+    expect(scriptSrc).toContain(`'sha256-${createHash("sha256").update(script).digest("base64")}'`);
+    expect(scriptSrc).not.toContain("unsafe-inline");
+    expect(scriptSrc).not.toContain("unsafe-eval");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).toContain("connect-src 'self'");
+  });
+
+  test("la page n'a ni script externe ni gestionnaire d'événement en ligne (la politique les bloquerait)", () => {
+    expect(html).not.toMatch(/<script[^>]*\ssrc=/);
+    expect(html).not.toMatch(/\son[a-z]+\s*=\s*["']/i);
+    expect(html).not.toMatch(/javascript:/i);
   });
 });

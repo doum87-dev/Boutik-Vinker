@@ -1,19 +1,17 @@
 import { useState } from "react";
 import { createId } from "../domain/id";
 import type { Seller } from "../domain/types";
+import { isWeakPin, PIN_LENGTH, pinLengthOf } from "../domain/pin";
 import { validatePin } from "../domain/validate";
 import { saveSeller } from "../db/repository";
 import { useSellers } from "./hooks";
 import { useSession } from "./session";
 
-/** A random 4-digit PIN that is not trivial (no repeated or sequential digits). */
+/** A random six-digit PIN that is not trivial (see isWeakPin). */
 function newPin(): string {
   for (;;) {
-    const value = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
-    const digits = [...value].map(Number);
-    const repeated = new Set(digits).size === 1;
-    const sequential = digits.every((d, i) => i === 0 || d - digits[i - 1] === 1) || digits.every((d, i) => i === 0 || digits[i - 1] - d === 1);
-    if (!repeated && !sequential && !validatePin(value)) return value;
+    const value = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** PIN_LENGTH).padStart(PIN_LENGTH, "0");
+    if (!isWeakPin(value) && !validatePin(value)) return value;
   }
 }
 import { useSync } from "./sync-context";
@@ -34,6 +32,7 @@ export function SellersPage() {
   const [shown, setShown] = useState<{ sellerId: string; name: string; pin: string; owner: boolean; link: string; local: boolean; expiresAt: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const canInvite = isConnected() && getDeviceRole() === "owner";
+  const oldCodes = sellers.filter((item) => item.active && pinLengthOf(item) !== PIN_LENGTH);
   if (seller.role !== "owner") return <p>Réservé au gérant.</p>;
 
   async function add(event: React.FormEvent) {
@@ -120,6 +119,11 @@ export function SellersPage() {
           <h2>Vendeurs</h2>
         </div>
       </div>
+      {oldCodes.length > 0 && (
+        <p className="alert" role="status" style={{ marginBottom: 8 }}>
+          {oldCodes.length} personne{oldCodes.length > 1 ? "s ont" : " a"} encore un code à 4 chiffres ({oldCodes.map((item) => item.name).join(", ")}). Un code à 6 chiffres est bien plus difficile à deviner : utilisez « Réinitialiser » pour en créer un nouveau.
+        </p>
+      )}
       <form className="card" onSubmit={(event) => void add(event)}>
         <div className="form-grid two">
           <label className="field"><span>Rôle</span>
@@ -129,7 +133,12 @@ export function SellersPage() {
             </select>
           </label>
           <label className="field"><span>Nom</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-          <label className="field"><span>Code PIN</span><input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" required /></label>
+          <label className="field"><span>Code PIN</span>
+            <span style={{ display: "flex", gap: 8 }}>
+              <input value={pin} placeholder={`${PIN_LENGTH} chiffres`} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH))} inputMode="numeric" required style={{ flex: 1 }} />
+              <button type="button" className="ghost" onClick={() => { setPin(newPin()); setError(null); }}>Générer un code</button>
+            </span>
+          </label>
         </div>
         {error && <p className="alert">{error}</p>}
         <button className="primary" type="submit">{canInvite ? "Ajouter et créer son lien" : role === "owner" ? "Ajouter un gérant" : "Ajouter un vendeur"}</button>

@@ -7,10 +7,13 @@ interface Stored extends SyncOperation {
 }
 
 /** In-memory journal used by tests and as the contract server/journal.ts follows. */
-export function createMemoryBackend(): SyncBackend & { all: () => Stored[] } {
+export function createMemoryBackend(options: { pullLimit?: number } = {}): SyncBackend & { all: () => Stored[]; pulls: () => number } {
   const ops: Stored[] = [];
+  const limit = options.pullLimit ?? Number.POSITIVE_INFINITY;
+  let pulls = 0;
   return {
     all: () => [...ops],
+    pulls: () => pulls,
     async push(batch: SyncOperation[]): Promise<PushResult> {
       const results: PushResult["results"] = [];
       const ordered = [...batch].sort(compareOps);
@@ -27,8 +30,12 @@ export function createMemoryBackend(): SyncBackend & { all: () => Stored[] } {
       return { results };
     },
     async pull(sinceSeq: number): Promise<PullResult> {
-      const operations = ops.filter((op) => op.seq > sinceSeq);
-      return { operations, lastSeq: ops[ops.length - 1]?.seq ?? 0 };
+      pulls += 1;
+      const end = ops[ops.length - 1]?.seq ?? 0;
+      const operations = ops.filter((op) => op.seq > sinceSeq).slice(0, limit);
+      const lastRead = operations[operations.length - 1]?.seq ?? 0;
+      const hasMore = operations.length === limit && lastRead < end;
+      return { operations, lastSeq: hasMore ? lastRead : end, hasMore };
     },
   };
 }

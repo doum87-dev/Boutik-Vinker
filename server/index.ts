@@ -11,6 +11,8 @@ import { recordError, recordRequest } from "./metrics.ts";
 import type { AlertLike } from "./notify.ts";
 import { publicUrls } from "./publicUrls.ts";
 import { ensureSchema, pullOperations, pushOperations } from "./journal.ts";
+import { adminCsp } from "./csp.ts";
+import { redactAll } from "./redact.ts";
 
 /**
  * Boutik-Vinker sync server. Every request is a POST with a JSON body sent as
@@ -29,6 +31,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const PORT = Number(process.env.PORT) || 8787;
 const ADMIN_KEY = process.env.ADMIN_KEY;
 const adminPage = readFileSync(new URL("./admin.html", import.meta.url), "utf8");
+const ADMIN_CSP = adminCsp(adminPage);
 const MAX_BODY = 5 * 1024 * 1024;
 
 if (!DATABASE_URL) throw new Error("DATABASE_URL manquant (server/.env).");
@@ -99,7 +102,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, null);
   if (req.method === "GET" && path === "/admin") {
     if (!ADMIN_KEY) return send(res, 404, { ok: false, error: "Adresse inconnue." });
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" });
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Content-Security-Policy": ADMIN_CSP });
     return void res.end(adminPage);
   }
   if (req.method === "GET" && path === "/") return send(res, 200, { ok: true, service: "boutik-vinker", version: 4 });
@@ -149,11 +152,11 @@ const server = createServer(async (req, res) => {
     if (path === "/sync") {
       if (body.action === "push") {
         const operations = Array.isArray(body.operations) ? body.operations : [];
-        const results = await pushOperations(pool, operations, undefined, (op) => canPush(device.role, op.type), device.shopId);
+        const results = await pushOperations(pool, operations, undefined, (op) => canPush(device.role, op.type, op.payload), device.shopId);
         return send(res, 200, { ok: true, results, role: device.role });
       }
       if (body.action === "pull") {
-        return send(res, 200, { ok: true, role: device.role, ...(await pullOperations(pool, Number(body.sinceSeq) || 0, device.shopId)) });
+        return send(res, 200, { ok: true, role: device.role, ...(await pullOperations(pool, Number(body.sinceSeq) || 0, device.shopId, device.role === "till" ? redactAll : undefined, Number(body.limit) || undefined)) });
       }
       return send(res, 400, { ok: false, error: "Action inconnue." });
     }

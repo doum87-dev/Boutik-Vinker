@@ -20,6 +20,12 @@
 	}
 
 	handle {
+		# Politique de sécurité de l'application : seuls ses propres scripts s'exécutent (aucun script écrit dans la page,
+		# aucun eval), les appels réseau ne partent que vers ce domaine (l'application et le serveur de synchro y sont
+		# ensemble), et la page ne peut pas être affichée dans le cadre d'un autre site. Les styles en ligne restent
+		# permis (l'interface en utilise) : ils ne peuvent pas exécuter de code.
+		# La page /admin envoie sa propre politique (le serveur la fabrique, voir server/csp.ts).
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		root * /srv
 		# Ces fichiers ne doivent jamais rester en cache : ils portent la version de l'application.
 		@fresh path / /index.html /sw.js /registerSW.js /manifest.webmanifest

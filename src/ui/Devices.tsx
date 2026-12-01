@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { saveSeller } from "../db/repository";
 import { createId } from "../domain/id";
+import { PIN_LENGTH } from "../domain/pin";
 import { validatePin } from "../domain/validate";
 import { formatDateTimeFr } from "../domain/dates";
 import { deviceLabel, disconnect, getDeviceKey, getDeviceRole, getServerUrl, isConnected, parseInviteLink, setDeviceKey, setDeviceRole, setServerUrl, type DeviceRole } from "../sync/config";
@@ -168,7 +169,7 @@ export function Devices() {
           {inviteRole === "till" && (
             <div className="form-grid two" style={{ marginTop: 8 }}>
               <label className="field"><span>Nom du vendeur</span><input value={sellerName} onChange={(event) => setSellerName(event.target.value)} autoComplete="off" /></label>
-              <label className="field"><span>Son code PIN</span><input value={sellerPin} onChange={(event) => setSellerPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" placeholder="4 chiffres" autoComplete="off" /></label>
+              <label className="field"><span>Son code PIN</span><input value={sellerPin} onChange={(event) => setSellerPin(event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH))} inputMode="numeric" placeholder={`${PIN_LENGTH} chiffres`} autoComplete="off" /></label>
             </div>
           )}
           <button type="button" className="primary" disabled={busy} style={{ marginTop: 8 }} onClick={() => void makeInvite()}>{inviteRole === "till" ? "Créer l'accès caisse" : "Créer une invitation"}</button>

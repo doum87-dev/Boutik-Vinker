@@ -32,6 +32,18 @@ describe("droits par type d'appareil", () => {
     for (const type of ["sale.create", "repayment.create", "customer.upsert"]) expect(canPush("till", type)).toBe(true);
     for (const type of ["product.upsert", "stock.entry", "seller.upsert", "settings.upsert"]) expect(canPush("till", type)).toBe(false);
   });
+
+  test("annuler une vente est réservé à un appareil gérant", () => {
+    expect(canPush("owner", "sale.void", { id: "v", saleId: "s" })).toBe(true);
+    expect(canPush("till", "sale.void", { id: "v", saleId: "s" })).toBe(false);
+  });
+
+  test("une remise sur ticket ne vient pas d'une caisse", () => {
+    expect(canPush("till", "sale.create", { id: "s", lines: [] })).toBe(true);
+    expect(canPush("till", "sale.create", { id: "s", lines: [], discount: 0 })).toBe(true);
+    expect(canPush("till", "sale.create", { id: "s", lines: [], discount: 500 })).toBe(false);
+    expect(canPush("owner", "sale.create", { id: "s", lines: [], discount: 500 })).toBe(true);
+  });
 });
 
 describe("limite d'essais", () => {

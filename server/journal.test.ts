@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import pg from "pg";
 import { ensureSchema, pullOperations, pushOperations, type IncomingOperation } from "./journal.ts";
+import { redactAll } from "./redact.ts";
 
 // Needs a disposable database: TEST_DATABASE_URL=postgresql://… npm test
 const url = process.env.TEST_DATABASE_URL;
@@ -65,6 +66,62 @@ describe.skipIf(!url)("journal Postgres", () => {
     expect(seenByA.operations.map((item) => item.id)).toEqual(["a1"]);
     expect(seenByB.operations.map((item) => item.id)).toEqual(["b1"]);
     expect((await pullOperations(pool, 0, "boutique-c")).operations).toEqual([]);
+  });
+
+  test("une caisse ne reçoit ni prix d'achat ni code de gérant, et son curseur avance quand même", async () => {
+    const entry = { id: "e1", productId: "p", quantity: 10, purchaseCost: 300 };
+    await pushOperations(pool, [
+      { id: "ent", type: "stock.entry", payload: entry, createdAt: "2026-10-25T08:00:00Z" },
+      { id: "cost", type: "stock.cost", payload: { entryId: "e1", purchaseCost: 300 }, createdAt: "2026-10-25T08:01:00Z" },
+      { id: "own", type: "seller.upsert", payload: { id: "g", name: "Awa", role: "owner", pin: "pbkdf2$1$a$b" }, createdAt: "2026-10-25T08:02:00Z" },
+      { id: "sel", type: "seller.upsert", payload: { id: "v", name: "Kouamé", role: "seller", pin: "pbkdf2$1$a$b" }, createdAt: "2026-10-25T08:03:00Z" },
+    ]);
+    const forTill = await pullOperations(pool, 0, undefined, redactAll);
+    expect(forTill.operations.map((item) => item.id)).toEqual(["ent", "own", "sel"]);
+    expect(forTill.lastSeq).toBe(4);
+    expect(JSON.stringify(forTill.operations)).not.toContain("300");
+    const owner = forTill.operations.find((item) => item.id === "own");
+    expect((owner?.payload as { pin: string }).pin).toBe("");
+    expect(((forTill.operations.find((item) => item.id === "sel")?.payload) as { pin: string }).pin).toMatch(/^pbkdf2/);
+    // Un appareil gérant, lui, reçoit tout.
+    const forOwner = await pullOperations(pool, 0);
+    expect(forOwner.operations).toHaveLength(4);
+    expect(JSON.stringify(forOwner.operations)).toContain("300");
+  });
+
+  test("un long journal est rendu par lots : le curseur suit les lignes lues, même si le filtre les retient toutes", async () => {
+    const ops = Array.from({ length: 7 }, (_, index) => op(`n${index + 1}`, `2026-10-25T08:0${index}:00Z`));
+    await pushOperations(pool, ops);
+    const first = await pullOperations(pool, 0, undefined, undefined, 3);
+    expect(first.operations.map((item) => item.seq)).toEqual([1, 2, 3]);
+    expect(first).toMatchObject({ lastSeq: 3, hasMore: true });
+    const second = await pullOperations(pool, first.lastSeq, undefined, undefined, 3);
+    expect(second.operations.map((item) => item.seq)).toEqual([4, 5, 6]);
+    expect(second).toMatchObject({ lastSeq: 6, hasMore: true });
+    const last = await pullOperations(pool, second.lastSeq, undefined, undefined, 3);
+    expect(last.operations.map((item) => item.seq)).toEqual([7]);
+    expect(last).toMatchObject({ lastSeq: 7, hasMore: false });
+    // Un lot exactement plein à la toute fin ne promet pas une suite qui n'existe pas.
+    const exact = await pullOperations(pool, 4, undefined, undefined, 3);
+    expect(exact).toMatchObject({ lastSeq: 7, hasMore: false });
+    // La limite par défaut est de 500, et un appareil ne peut pas en demander une démesurée.
+    expect((await pullOperations(pool, 0)).hasMore).toBe(false);
+  });
+
+  test("une page entière d'opérations retenues pour une caisse avance quand même le curseur", async () => {
+    await pushOperations(pool, [
+      { id: "k1", type: "sale.create", payload: { id: "a" }, createdAt: "2026-10-25T08:00:00Z" },
+      { id: "c1", type: "stock.cost", payload: { entryId: "e" }, createdAt: "2026-10-25T08:01:00Z" },
+      { id: "c2", type: "stock.cost", payload: { entryId: "e" }, createdAt: "2026-10-25T08:02:00Z" },
+      { id: "c3", type: "stock.cost", payload: { entryId: "e" }, createdAt: "2026-10-25T08:03:00Z" },
+      { id: "k2", type: "sale.create", payload: { id: "b" }, createdAt: "2026-10-25T08:04:00Z" },
+    ]);
+    const page = await pullOperations(pool, 1, undefined, redactAll, 3); // lit c1, c2, c3 : tout est retenu
+    expect(page.operations).toEqual([]);
+    expect(page).toMatchObject({ lastSeq: 4, hasMore: true });
+    const next = await pullOperations(pool, page.lastSeq, undefined, redactAll, 3);
+    expect(next.operations.map((item) => item.id)).toEqual(["k2"]);
+    expect(next.hasMore).toBe(false);
   });
 
   test("les gérants sont comptés boutique par boutique", async () => {

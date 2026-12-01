@@ -129,28 +129,50 @@ export async function pushOperations(
   }
 }
 
-export async function pullOperations(pool: pg.Pool, sinceSeq: number, shopId: string = DEFAULT_SHOP): Promise<{ operations: StoredOperation[]; lastSeq: number }> {
+/** Operations per pull. A new device catches up over several calls instead of one huge answer. */
+export const PULL_LIMIT = 500;
+const PULL_LIMIT_MAX = 2000;
+
+export interface PullPage {
+  operations: StoredOperation[];
+  /** Where the device's cursor goes next: the last operation of this page, or the end of the log when nothing is left. */
+  lastSeq: number;
+  /** True when more operations follow `lastSeq`: the device asks again straight away. */
+  hasMore: boolean;
+}
+
+export async function pullOperations(
+  pool: pg.Pool,
+  sinceSeq: number,
+  shopId: string = DEFAULT_SHOP,
+  /** Lets the caller withhold what a device may not read (see redact.ts). Dropping an operation does not move the cursor. */
+  redact?: (ops: StoredOperation[]) => StoredOperation[],
+  limit: number = PULL_LIMIT,
+): Promise<PullPage> {
+  const cap = Math.min(PULL_LIMIT_MAX, Math.max(1, Math.floor(Number(limit)) || PULL_LIMIT));
   const client = await pool.connect();
   try {
     // One snapshot for both queries, so lastSeq matches the rows returned.
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const rows = await client.query<{ id: string; seq: string; type: string; payload: unknown; created_at: string; device_id: string }>(
-      "SELECT id, seq, type, payload, created_at, device_id FROM operations WHERE shop_id = $2 AND seq > $1 ORDER BY seq",
-      [sinceSeq, shopId],
+      "SELECT id, seq, type, payload, created_at, device_id FROM operations WHERE shop_id = $2 AND seq > $1 ORDER BY seq LIMIT $3",
+      [sinceSeq, shopId, cap],
     );
     const last = await client.query<{ max: string | null }>("SELECT max(seq) AS max FROM operations WHERE shop_id = $1", [shopId]);
     await client.query("COMMIT");
-    return {
-      operations: rows.rows.map((row) => ({
-        id: row.id,
-        seq: Number(row.seq),
-        type: row.type,
-        payload: row.payload,
-        createdAt: row.created_at,
-        deviceId: row.device_id,
-      })),
-      lastSeq: Number(last.rows[0]?.max ?? 0),
-    };
+    const operations = rows.rows.map((row) => ({
+      id: row.id,
+      seq: Number(row.seq),
+      type: row.type,
+      payload: row.payload,
+      createdAt: row.created_at,
+      deviceId: row.device_id,
+    }));
+    const end = Number(last.rows[0]?.max ?? 0);
+    // The cursor follows the rows read, not the ones kept after redaction: a page of withheld operations still moves on.
+    const lastRead = operations.length ? operations[operations.length - 1].seq : 0;
+    const hasMore = operations.length === cap && lastRead < end;
+    return { operations: redact ? redact(operations) : operations, lastSeq: hasMore ? lastRead : end, hasMore };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
