@@ -3,8 +3,12 @@ import type { Settings } from "../domain/types";
 import { db } from "../db/db";
 import { saveSeller, saveSettings } from "../db/repository";
 import { verifyPin } from "../domain/pin";
+import { isWeakPin, PIN_LENGTH } from "../domain/pin";
+import { BackupSection } from "./BackupSection";
 import { validatePin } from "../domain/validate";
-import { disconnect, setServerUrl } from "../sync/config";
+import { backupAgeLabel } from "../domain/backup";
+import { getLastBackup } from "../sync/backupState";
+import { disconnect, isConnected, setServerUrl } from "../sync/config";
 import { Devices } from "./Devices";
 import { CategoryThresholds } from "./CategoryThresholds";
 import { OfflineStatus } from "./OfflineStatus";
@@ -96,6 +100,10 @@ export function SettingsPage() {
         setProfileMessage(pinError);
         return;
       }
+      if (isWeakPin(newPin)) {
+        setProfileMessage("Ce code est trop simple. Choisissez-en un autre.");
+        return;
+      }
       pin = newPin;
     }
     try {
@@ -132,7 +140,11 @@ export function SettingsPage() {
   }
 
   async function resetDevice() {
-    if (!window.confirm("Effacer les données de cet appareil ? La base du serveur, s'il y en a un, n'est pas modifiée.")) return;
+    // Without a server this device holds the only copy: say so, and when it was last saved, before wiping it.
+    const warning = isConnected()
+      ? "Effacer les données de cet appareil ? La base du serveur n'est pas modifiée. Les opérations pas encore envoyées seront perdues."
+      : `Effacer les données de cet appareil ? Sans serveur, c'est la SEULE copie de votre boutique : tout sera perdu. Dernière sauvegarde : ${backupAgeLabel(Date.now(), getLastBackup())}. Annulez et sauvegardez d'abord si besoin.`;
+    if (!window.confirm(warning)) return;
     lock();
     await db.delete();
     disconnect();
@@ -152,11 +164,11 @@ export function SettingsPage() {
         <label className="field"><span>Votre nom</span><input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label>
         <label className="field">
           <span>Code actuel</span>
-          <input value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="off" placeholder="Pour changer de code" />
+          <input value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH))} inputMode="numeric" autoComplete="off" placeholder="Pour changer de code" />
         </label>
         <label className="field">
           <span>Nouveau code</span>
-          <input value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" placeholder="4 chiffres" />
+          <input value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH))} inputMode="numeric" autoComplete="new-password" placeholder={`${PIN_LENGTH} chiffres`} />
         </label>
         {profileMessage && <p className="ok-note">{profileMessage}</p>}
         <div className="actions"><button className="primary green" type="submit">Enregistrer mon profil</button></div>
@@ -193,6 +205,7 @@ export function SettingsPage() {
         <OfflineStatus />
         {install && <button type="button" className="primary" onClick={() => void install.prompt()}>Installer l'application</button>}
       </section>
+      <BackupSection />
       <section className="card" style={{ marginTop: 12 }}>
         <h3>Cet appareil</h3>
         <button type="button" className="danger-btn" onClick={() => void resetDevice()}>Effacer les données de cet appareil</button>

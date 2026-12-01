@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { buildDemoOperations } from "../domain/demo";
 import { createId } from "../domain/id";
 import type { Seller, Settings } from "../domain/types";
+import { isWeakPin, PIN_LENGTH } from "../domain/pin";
 import { validatePin } from "../domain/validate";
+import { RestoreBackup } from "./RestoreBackup";
 import { importOperations, saveSeller, saveSettings } from "../db/repository";
 import { deviceLabel, disconnect, getDeviceKey, getDeviceRole, getShopName, setSellerHint, setShopName, getPendingInvite, getServerUrl, normalizeServerUrl, parseInviteLink, setDeviceKey, setDeviceRole, setPendingInvite, setServerUrl } from "../sync/config";
 import { createHttpBackend, enroll } from "../sync/http";
@@ -50,8 +52,8 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
   const [joinOnly] = useState(() => Boolean(getServerUrl()));
   const [joinOpen, setJoinOpen] = useState(joinOnly);
   const started = useRef(false);
-  const mismatch = confirm.length === 4 && pin !== confirm;
-  const canCreate = Boolean(storeName.trim() && name.trim() && /^\d{4}$/.test(pin) && pin === confirm) && !busy;
+  const mismatch = confirm.length === PIN_LENGTH && pin !== confirm;
+  const canCreate = Boolean(storeName.trim() && name.trim() && /^\d+$/.test(pin) && pin.length === PIN_LENGTH && pin === confirm) && !busy;
 
   async function runJoin(serverUrl: string, joinCode: string) {
     setBusy(true);
@@ -90,7 +92,7 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
       setError("Indiquez votre nom.");
       return;
     }
-    if (!pinError && (new Set(pin).size === 1 || pin === "1234" || pin === "0123")) {
+    if (!pinError && isWeakPin(pin)) {
       setError("Ce code est trop simple. Choisissez-en un autre.");
       return;
     }
@@ -241,11 +243,11 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
             </label>
             <label className="field">
               <span>Code PIN</span>
-              <input type="password" maxLength={4} enterKeyHint="next" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" placeholder="4 chiffres" required />
+              <input type="password" maxLength={PIN_LENGTH} enterKeyHint="next" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH))} inputMode="numeric" autoComplete="new-password" placeholder={`${PIN_LENGTH} chiffres`} required />
             </label>
             <label className="field">
               <span>Confirmer le code</span>
-              <input type="password" maxLength={4} enterKeyHint="done" aria-invalid={mismatch} value={confirm} onChange={(event) => setConfirm(event.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="new-password" required />
+              <input type="password" maxLength={PIN_LENGTH} enterKeyHint="done" aria-invalid={mismatch} value={confirm} onChange={(event) => setConfirm(event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH))} inputMode="numeric" autoComplete="new-password" required />
               {mismatch && <small style={{ color: "var(--danger)" }}>Les codes ne correspondent pas.</small>}
             </label>
             {error && <p className="alert" role="alert">{error}</p>}
@@ -258,6 +260,12 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
             <button type="button" className="text-btn" onClick={() => setJoinOpen((open) => !open)}>Rejoindre une boutique</button>
           </div>
         )}
+        {!joinOnly && (
+          <div style={{ marginTop: 10 }}>
+            <RestoreBackup label="Restaurer une sauvegarde" />
+            <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>Nouvel appareil, ancien perdu ou vidé : reprenez votre boutique depuis un fichier de sauvegarde.</p>
+          </div>
+        )}
         {joinOnly && !newShop && (
           <>
             <p className="lede" style={{ marginTop: 14 }}>{busy ? "Connexion à votre boutique…" : "Cet appareil rejoint une boutique existante."}</p>
@@ -266,7 +274,7 @@ export function Onboarding({ onEnter }: { onEnter: (sellerId: string) => void })
         )}
         {joinOpen && !newShop && (!joinOnly || error) && joinForm}
         <p className="muted" style={{ fontSize: 11, marginTop: 12 }}>Version {__APP_BUILD__}</p>
-        {!joinOnly && <p className="lede" style={{ marginTop: 16 }}>L'exemple ouvre la Supérette Akwaba. Gérante Awa Koné, code 1234. Vendeur Kouamé Yao, code 5678.</p>}
+        {!joinOnly && <p className="lede" style={{ marginTop: 16 }}>L'exemple ouvre la Supérette Akwaba. Gérante Awa Koné, code 482915. Vendeur Kouamé Yao, code 736204.</p>}
       </div>
     </main>
   );
