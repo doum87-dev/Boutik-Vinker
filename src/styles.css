@@ -895,3 +895,15 @@ a.kpi { text-decoration: none; }
   .d-short { display: inline; }
 }
 @media (max-width: 899px) { .movements-bar .chips-scroll { margin-right: 0; padding-right: 0; } .movements-bar { gap: 6px; } }
+
+/* Crédit client : une ligne par client, ceux qui doivent le plus en premier. */
+.credit-list { margin-top: 10px; display: grid; gap: 6px; }
+.credit-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; text-align: left; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); color: var(--body);
+}
+.credit-row:hover { border-color: var(--primary); }
+.credit-who { display: flex; flex-direction: column; min-width: 0; }
+.credit-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
+.credit-due { color: var(--danger); white-space: nowrap; }

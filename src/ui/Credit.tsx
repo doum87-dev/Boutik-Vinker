@@ -23,6 +23,8 @@ export function CreditPage() {
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
 
   if (settings && !settings.creditEnabled) {
     return (
@@ -55,6 +57,14 @@ export function CreditPage() {
   }
 
   const current = customers.find((customer) => customer.id === selected) ?? null;
+  const owing = customers.filter((customer) => (balances.get(customer.id) ?? 0) > 0);
+  const totalOwed = owing.reduce((sum, customer) => sum + (balances.get(customer.id) ?? 0), 0);
+  const needle = query.trim().toLowerCase();
+  // Who owes the most comes first: that is who the shop has to call.
+  const listed = customers
+    .filter((customer) => !needle || customer.name.toLowerCase().includes(needle) || customer.phone.includes(needle))
+    .sort((a, b) => (balances.get(b.id) ?? 0) - (balances.get(a.id) ?? 0) || a.name.localeCompare(b.name, "fr"));
+  const formOpen = adding || customers.length === 0;
 
   return (
     <div>
@@ -63,22 +73,42 @@ export function CreditPage() {
           <h2>Crédit client</h2>
         </div>
       </div>
-      <form className="card" onSubmit={(event) => void addCustomer(event)}>
-        <div className="form-grid two">
-          <label className="field"><span>Nom du client</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-          <label className="field"><span>Téléphone</span><input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" /></label>
-        </div>
-        {error && <p className="alert">{error}</p>}
-        <button className="primary" type="submit">Ajouter le client</button>
-      </form>
-      <div className="product-list" style={{ marginTop: 12 }}>
-        {customers.map((customer) => (
-          <button key={customer.id} type="button" className="product-card" onClick={() => setSelected(customer.id)} style={{ textAlign: "left" }}>
-            <h3>{customer.name}</h3>
-            <strong>{formatFcfa(balances.get(customer.id) ?? 0)}</strong>
-            <p className="meta">{customer.phone || "Sans téléphone"}</p>
-          </button>
-        ))}
+      <div className="kpi-row" aria-label="Résumé du crédit">
+        <div className={totalOwed > 0 ? "kpi warn" : "kpi"}><span>Total dû</span><strong>{formatFcfa(totalOwed)}</strong><small>par {owing.length} client{owing.length > 1 ? "s" : ""}</small></div>
+        <div className="kpi"><span>Clients</span><strong>{customers.length}</strong><small>{owing.length} avec un solde</small></div>
+      </div>
+      {formOpen ? (
+        <form className="card" onSubmit={(event) => void addCustomer(event)}>
+          <div className="form-grid two">
+            <label className="field"><span>Nom du client</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+            <label className="field"><span>Téléphone</span><input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" /></label>
+          </div>
+          {error && <p className="alert">{error}</p>}
+          <div className="actions">
+            <button className="primary" type="submit">Ajouter le client</button>
+            {customers.length > 0 && <button type="button" className="text-btn" onClick={() => setAdding(false)}>Fermer</button>}
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="ghost" onClick={() => setAdding(true)}>+ Nouveau client</button>
+      )}
+      {customers.length > 5 && (
+        <input className="search" type="search" aria-label="Chercher un client" placeholder="Chercher un client (nom, téléphone)" value={query} onChange={(event) => setQuery(event.target.value)} style={{ marginTop: 10, width: "100%" }} />
+      )}
+      {listed.length === 0 && customers.length > 0 && <p className="muted" style={{ marginTop: 10 }}>Aucun client ne correspond.</p>}
+      <div className="credit-list">
+        {listed.map((customer) => {
+          const due = balances.get(customer.id) ?? 0;
+          return (
+            <button key={customer.id} type="button" className="credit-row" onClick={() => setSelected(customer.id)} aria-label={`${customer.name}, solde ${formatFcfa(due)}`}>
+              <span className="credit-who">
+                <strong>{customer.name}</strong>
+                <small className="muted">{customer.phone || "Sans téléphone"}</small>
+              </span>
+              {due > 0 ? <strong className="credit-due">{formatFcfa(due)}</strong> : <span className="badge">À jour</span>}
+            </button>
+          );
+        })}
       </div>
       {current && (
         <RepaymentForm
@@ -132,7 +162,7 @@ function RepaymentForm({ customer, balance, sellerId, sellerName, onClose }: { c
         </label>
         {error && <p className="alert">{error}</p>}
         <div className="actions">
-          <button className="primary green" type="submit">Enregistrer le remboursement</button>
+          <button className="primary" type="submit" disabled={!(Number(amount) > 0)} style={{ flex: 1 }}>Enregistrer le remboursement</button>
           <button type="button" className="text-btn" onClick={onClose}>Annuler</button>
         </div>
       </form>
