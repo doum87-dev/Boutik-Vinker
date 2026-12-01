@@ -34,6 +34,12 @@ export function SalePage() {
   const [category, setCategory] = useState("Tous");
   const [cart, setCart] = useState<CartLine[]>(readCart);
   const [open, setOpen] = useState(false);
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  useEffect(() => {
+    if (!justAdded) return;
+    const timer = window.setTimeout(() => setJustAdded(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [justAdded]);
   const [picker, setPicker] = useState<Product | null>(null);
   const [scan, setScan] = useState(false);
   const [unknownCode, setUnknownCode] = useState<string | null>(null);
@@ -117,7 +123,8 @@ export function SalePage() {
       copy[index] = { ...copy[index], quantity: roundQtyInput(copy[index].quantity + quantity) };
       return copy;
     });
-    setOpen(true);
+    // The cart no longer pops up over the list on a phone: the cashier keeps adding, the dock below shows what was added.
+    setJustAdded(`${product.name}`);
     setError(null);
     if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(12);
   }
@@ -189,7 +196,7 @@ export function SalePage() {
           <input className="search" type="search" aria-label="Rechercher un produit" placeholder="Nom ou code-barres" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button type="button" className="scan-btn" onClick={() => setScan(true)}>Scanner</button>
         </div>
-        <div className="chips chips-wrap" aria-label="Catégories">
+        <div className="chips chips-wrap chips-scroll" aria-label="Catégories">
           {categories.map((item) => (
             <button key={item} type="button" className={item === category ? "chip on" : "chip"} onClick={() => setCategory(item)}>{item}</button>
           ))}
@@ -203,7 +210,7 @@ export function SalePage() {
         {favorites.length > 0 && (
           <section aria-label="Meilleures ventes" style={{ marginTop: 10 }}>
             <p className="kicker">Meilleures ventes</p>
-            <div className="chips chips-wrap" style={{ marginTop: 4 }}>
+            <div className="chips chips-wrap chips-scroll" style={{ marginTop: 4 }}>
               {favorites.map((product) => (
                 <button key={product.id} type="button" className="chip" onClick={() => addProduct(product)}>
                   {product.name} · {formatFcfa((product.units.find((unit) => unit.factor === 1) ?? product.units[0]).salePrice)}
@@ -275,11 +282,14 @@ export function SalePage() {
         onRemove={(productId, unitId) => setCart((current) => current.filter((line) => !(line.productId === productId && line.unitId === unitId)))}
         onCheckout={() => void checkout()}
       />
-      <div className="cart-dock">
-        <button type="button" className="checkout" onClick={() => setOpen(true)}>
-          Panier · {lines.length} · {formatFcfa(total)}
-        </button>
-      </div>
+      {lines.length > 0 && (
+        <div className="cart-dock">
+          <button type="button" className={justAdded ? "checkout just-added" : "checkout"} onClick={() => setOpen(true)}>
+            {justAdded ? <span className="dock-added">✓ {justAdded}</span> : null}
+            <span>Panier · {lines.length} article{lines.length > 1 ? "s" : ""} · {formatFcfa(total)}</span>
+          </button>
+        </div>
+      )}
       {picker && (
         <UnitPicker
           product={picker}

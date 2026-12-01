@@ -858,3 +858,14 @@ a.kpi { text-decoration: none; }
   .head-tools select { font-size: 0.8rem; min-height: 32px; padding: 3px 8px; border-radius: 8px; }
   .head-tools .tabs button { font-size: 0.8rem; }
 }
+
+/* Vente sur téléphone : listes de pastilles sur une seule ligne défilante, panier qui ne recouvre plus la liste. */
+@media (max-width: 899px) {
+  .chips-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -10px; padding-right: 10px; }
+  .chips-scroll::-webkit-scrollbar { display: none; }
+  .chips-scroll .chip { flex: none; }
+  .sale-layout { padding-bottom: 64px; }
+}
+.cart-dock .checkout { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 44px; }
+.cart-dock .checkout.just-added { background: var(--primary-strong); }
+.dock-added { font-size: 0.72rem; font-weight: 500; opacity: 0.95; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
