@@ -5,7 +5,7 @@ const DEVICE = "demo-device";
 
 /**
  * Sample supérette. Operation times are relative to "now" so the dashboard
- * always shows today's sales. PINs: Awa 1234 (gérante), Kouamé 5678 (vendeur).
+ * always shows today's sales. PINs: Awa 482915 (gérante), Kouamé 736204 (vendeur).
  */
 export function buildDemoOperations(now = new Date()): SyncOperation[] {
   const today = abidjanDateISO(now);
@@ -26,7 +26,8 @@ export function buildDemoOperations(now = new Date()): SyncOperation[] {
   push("op-awa", day(-30, "08:01:00"), "seller.upsert", {
     id: "seller-awa",
     name: "Awa Koné",
-    pin: "1234",
+    pin: "482915",
+    pinLength: 6,
     role: "owner",
     active: true,
     updatedAt: day(-30, "08:01:00"),
@@ -34,7 +35,8 @@ export function buildDemoOperations(now = new Date()): SyncOperation[] {
   push("op-kouame", day(-20, "09:00:00"), "seller.upsert", {
     id: "seller-kouame",
     name: "Kouamé Yao",
-    pin: "5678",
+    pin: "736204",
+    pinLength: 6,
     role: "seller",
     active: true,
     updatedAt: day(-20, "09:00:00"),

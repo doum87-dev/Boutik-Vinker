@@ -1,4 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
+import { useMemo } from "react";
 import { db } from "../db/db";
 
 export function useProducts() {
@@ -8,8 +9,18 @@ export function useProducts() {
   }, []);
 }
 
-export function useSales() {
+/** Every sale, cancelled ones included: for ticket lists, the audit trail and the closing check. */
+export function useAllSales() {
   return useLiveQuery(() => db.sales.toArray(), []);
+}
+
+/**
+ * The sales that count. A cancelled sale is left out here, so every total, ranking, report and
+ * stock-rotation figure built from this hook ignores it without each screen having to remember.
+ */
+export function useSales() {
+  const all = useAllSales();
+  return useMemo(() => all?.filter((sale) => !sale.voided), [all]);
 }
 
 export function useEntries() {

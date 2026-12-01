@@ -109,3 +109,27 @@ export function formatDateTimeFr(iso: string): string {
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
 }
+
+/**
+ * The same stretch of the period before this one: yesterday up to the same hour, last week up to the same day,
+ * last month up to the same day. Comparing a whole earlier period with a half-finished one would mislead.
+ */
+export function previousRange(period: Period, now = new Date()): { from: string; to: string } {
+  const current = periodRange(period, now);
+  const fromDate = current.from.slice(0, 10);
+  let prevFrom: string;
+  if (period === "today") prevFrom = addCalendarDays(fromDate, -1);
+  else if (period === "week") prevFrom = addCalendarDays(fromDate, -7);
+  else {
+    const [year, month] = fromDate.split("-").map(Number);
+    prevFrom = month === 1 ? `${year - 1}-12-01` : `${year}-${String(month - 1).padStart(2, "0")}-01`;
+  }
+  const from = `${prevFrom}T00:00:00.000Z`;
+  const elapsed = Math.max(0, now.getTime() - Date.parse(current.from));
+  const to = new Date(Math.min(Date.parse(from) + elapsed, Date.parse(current.from))).toISOString();
+  return { from, to };
+}
+
+export function previousLabel(period: Period): string {
+  return period === "today" ? "hier" : period === "week" ? "la semaine dernière" : "le mois dernier";
+}

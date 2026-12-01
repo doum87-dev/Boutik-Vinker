@@ -43,7 +43,7 @@ describe("seuil d'alerte par catégorie", () => {
 });
 
 const sale = (id: string, at: string, productId: string, baseQuantity: number): Sale => ({
-  id, createdAt: at, sellerId: "s", sellerName: "S", paymentMethod: "especes", customerId: null, customerName: null, total: 0, cost: 0, profit: 0,
+  id, createdAt: at, sellerId: "s", sellerName: "S", paymentMethod: "especes", customerId: null, customerName: null, total: 0, grossTotal: 0, cost: 0, profit: 0,
   lines: [{ productId, productName: productId, unitId: "u", unitName: "pièce", factor: 1, quantity: baseQuantity, unitPrice: 100, baseQuantity, lineTotal: 0, lineCost: 0 }],
 });
 

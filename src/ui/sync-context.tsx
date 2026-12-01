@@ -10,6 +10,8 @@ interface SyncValue {
   syncing: boolean;
   error: string | null;
   pending: number;
+  /** Operations fetched so far during a sync in progress (0 when idle). */
+  progress: number;
   configured: boolean;
   sync: (manual?: boolean) => Promise<void>;
   dismiss: () => void;
@@ -21,6 +23,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
   const [configured, setConfigured] = useState(() => isConnected());
   const pending = useLiveQuery(() => db.operations.filter((operation) => !operation.synced).count(), [], 0) ?? 0;
 
@@ -38,7 +41,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
     setSyncing(true);
     try {
-      const { rejected } = await syncWithBackend(createHttpBackend(url, key));
+      const { rejected } = await syncWithBackend(createHttpBackend(url, key), setProgress);
       setError(
         rejected
           ? `${rejected} modification(s) refusée(s) : ${getDeviceRole() === "till" ? "cet appareil est une caisse, seul un appareil gérant modifie la boutique." : "non autorisée par le serveur."}`
@@ -51,6 +54,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
       if (manual || caught instanceof AuthError) setError(caught instanceof Error ? caught.message : "Échec de la synchronisation.");
     } finally {
+      setProgress(0);
       setSyncing(false);
     }
   }, []);
@@ -75,8 +79,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, [sync]);
 
   const value = useMemo<SyncValue>(
-    () => ({ online, syncing, error, pending, configured, sync, dismiss: () => setError(null) }),
-    [online, syncing, error, pending, configured, sync],
+    () => ({ online, syncing, error, pending, progress, configured, sync, dismiss: () => setError(null) }),
+    [online, syncing, error, pending, progress, configured, sync],
   );
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 }

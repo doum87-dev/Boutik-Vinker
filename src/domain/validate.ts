@@ -1,4 +1,6 @@
-import { ADJUSTMENT_REASONS, type ProductInput, type SaleInput, type StockAdjustmentInput, type StockEntryInput } from "./types";
+import { lineRevenue } from "./money";
+import { PIN_LENGTH } from "./pin";
+import { ADJUSTMENT_REASONS, type ProductInput, type SaleInput, type SaleVoidInput, type StockAdjustmentInput, type StockEntryInput } from "./types";
 
 export function validateProduct(input: ProductInput): string | null {
   if (!input.name.trim()) return "Indiquez le nom du produit.";
@@ -55,10 +57,30 @@ export function validateSale(input: SaleInput, creditEnabled: boolean): string |
     if (!creditEnabled) return "Le crédit client est désactivé.";
     if (!input.customerId) return "Choisissez un client pour une vente à crédit.";
   }
+  if (input.discount !== undefined) {
+    const gross = input.lines.reduce((sum, line) => sum + lineRevenue(line.quantity, line.unitPrice), 0);
+    if (!Number.isInteger(input.discount) || input.discount <= 0) return "La remise doit être un nombre entier de francs CFA.";
+    if (input.discount >= gross) return "La remise doit rester inférieure au total du ticket.";
+    const reason = (input.discountReason ?? "").trim();
+    if (reason.length < 3) return "Indiquez le motif de la remise.";
+    if (reason.length > 120) return "Le motif de la remise est trop long (120 caractères maximum).";
+    if (!input.discountById || !input.discountByName) return "La remise doit être accordée par le gérant.";
+  }
   return null;
 }
 
-export function validatePin(pin: string): string | null {
-  if (!/^\d{4}$/.test(pin)) return "Le code doit comporter 4 chiffres.";
+export const VOID_REASON_MIN = 3;
+
+export function validateSaleVoid(input: SaleVoidInput): string | null {
+  if (!input.id || !input.saleId) return "Vente introuvable.";
+  const reason = input.reason.trim();
+  if (reason.length < VOID_REASON_MIN) return "Indiquez le motif de l'annulation.";
+  if (reason.length > 200) return "Le motif est trop long (200 caractères maximum).";
+  if (!input.sellerId || !input.sellerName) return "L'annulation doit être faite par le gérant.";
+  return null;
+}
+
+export function validatePin(pin: string, length: number = PIN_LENGTH): string | null {
+  if (!new RegExp(`^\\d{${length}}$`).test(pin)) return `Le code doit comporter ${length} chiffres.`;
   return null;
 }

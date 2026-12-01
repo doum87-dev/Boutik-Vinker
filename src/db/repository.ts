@@ -1,4 +1,5 @@
-import { customerBalance, reduceAll } from "../domain/reduce";
+import type { Table } from "dexie";
+import { applyOperation, compareOps, customerBalance, customerBalances, emptyState, INCREMENTAL_TYPES, reduceAll } from "../domain/reduce";
 import { createId } from "../domain/id";
 import { aggregateBase, assertEnoughStock, StockError } from "../domain/stock";
 import { toBaseQuantity } from "../domain/units";
@@ -8,34 +9,230 @@ import type {
   DayClosing,
   ProductInput,
   Repayment,
+  Sale,
   SaleInput,
+  SaleVoidInput,
   Seller,
   Settings,
   StockAdjustmentInput,
   StockCostInput,
   StockEntryInput,
+  StoredOperation,
   Supplier,
   SyncOperation,
 } from "../domain/types";
 import { canonicalSupplierName, supplierId, supplierNames } from "../domain/suppliers";
-import { hashPin, isHashedPin } from "../domain/pin";
+import { hashPin, isHashedPin, isWeakPin, LEGACY_PIN_LENGTH, PIN_LENGTH, pinLengthOf } from "../domain/pin";
 import { abidjanDateISO } from "../domain/dates";
 import { countDifferences } from "../domain/inventory";
-import { validateAdjustment, validatePin, validateProduct, validateSale, validateStockEntry } from "../domain/validate";
-import { getDeviceId } from "../sync/config";
+import { validateAdjustment, validatePin, validateProduct, validateSale, validateSaleVoid, validateStockEntry } from "../domain/validate";
+import { getDeviceId, getDeviceRole } from "../sync/config";
 import { db } from "./db";
 
 export { StockError };
+
+/*
+ * Projections (the tables the screens read) are derived from the operation log.
+ * Replaying the whole log and rewriting every table on each sale costs more and more as the log grows
+ * (about 1.6 s per sale at 30 000 operations), so:
+ *  - the last computed state is kept in memory (`cache`) next to a marker stored with the tables;
+ *  - a sale (or repayment, entry, adjustment) that sorts after every known operation is applied alone,
+ *    and only the rows it touches are written;
+ *  - any other case replays the log (the result is the reference) but writes only the rows that changed;
+ *  - the marker lets the app skip the replay at start-up when nothing changed since the last run.
+ * The marker holds the build stamp: a new version of the app always replays once, so a change in the
+ * calculation rules is never hidden by old projections.
+ */
+
+const MARKER_KEY = "projection";
+const BUILD = typeof __APP_BUILD__ === "string" ? __APP_BUILD__ : "dev";
+
+interface Marker {
+  build: string;
+  /** Number of operations the stored projections were built from. */
+  count: number;
+  /** The latest operation in (createdAt, id) order. */
+  lastAt: string;
+  lastId: string;
+}
+
+interface Warm {
+  state: AppState;
+  marker: Marker;
+  raw: string;
+}
+
+let cache: Warm | null = null;
+
+/** Forgets the in-memory state (tests, or after a failed write). The next call reloads it from the tables. */
+export function resetProjectionCache(): void {
+  cache = null;
+}
+
+type Row = { id: string };
+const PROJECTIONS = [
+  { key: "products", table: db.products },
+  { key: "sales", table: db.sales },
+  { key: "stockEntries", table: db.stockEntries },
+  { key: "customers", table: db.customers },
+  { key: "suppliers", table: db.suppliers },
+  { key: "adjustments", table: db.stockAdjustments },
+  { key: "closings", table: db.dayClosings },
+  { key: "repayments", table: db.repayments },
+  { key: "sellers", table: db.sellers },
+  { key: "lots", table: db.lots },
+] as unknown as { key: Exclude<keyof AppState, "settings">; table: Table<Row, string> }[];
+
+function parseMarker(raw: string | undefined): Marker | null {
+  try {
+    const value = JSON.parse(raw ?? "") as Partial<Marker>;
+    if (typeof value.count === "number" && typeof value.build === "string" && typeof value.lastAt === "string" && typeof value.lastId === "string") return value as Marker;
+  } catch {
+    /* no usable marker */
+  }
+  return null;
+}
+
+function markerOf(ops: { id: string; createdAt: string }[]): Marker {
+  let last: { id: string; createdAt: string } | null = null;
+  for (const item of ops) if (!last || compareOps(last, item) < 0) last = item;
+  return { build: BUILD, count: ops.length, lastAt: last?.createdAt ?? "", lastId: last?.id ?? "" };
+}
+
+async function loadFromTables(): Promise<AppState> {
+  const state = emptyState();
+  for (const { key, table } of PROJECTIONS) {
+    const map: Record<string, Row> = {};
+    for (const row of await table.toArray()) map[row.id] = row;
+    (state as unknown as Record<string, Record<string, Row>>)[key] = map;
+  }
+  state.settings = (await db.settings.get("main")) ?? null;
+  return state;
+}
+
+/**
+ * The in-memory state, when it matches what the tables hold (same marker). If another tab or an earlier run
+ * wrote the tables, it is reloaded from them. Returns null when the tables carry no trustworthy marker.
+ */
+async function tablesWarm(): Promise<Warm | null> {
+  return db.transaction("r", writeTables(), async () => {
+    const raw = (await db.meta.get(MARKER_KEY))?.value;
+    if (raw === undefined) {
+      cache = null;
+      return null;
+    }
+    if (cache && cache.raw === raw) return cache;
+    const marker = parseMarker(raw);
+    if (!marker || marker.build !== BUILD) {
+      cache = null;
+      return null;
+    }
+    cache = { state: await loadFromTables(), marker, raw };
+    return cache;
+  });
+}
+
+async function storeMarker(state: AppState, marker: Marker): Promise<void> {
+  const raw = JSON.stringify(marker);
+  await db.meta.put({ key: MARKER_KEY, value: raw });
+  cache = { state, marker, raw };
+}
+
+function sameRow(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Writes only what differs between two states: new or changed rows are put, vanished rows are deleted. */
+async function writeDiff(previous: AppState, next: AppState): Promise<void> {
+  for (const { key, table } of PROJECTIONS) {
+    const before = previous[key] as Record<string, Row>;
+    const after = next[key] as Record<string, Row>;
+    const puts: Row[] = [];
+    for (const id of Object.keys(after)) if (!(id in before) || !sameRow(before[id], after[id])) puts.push(after[id]);
+    const deletes = Object.keys(before).filter((id) => !(id in after));
+    if (deletes.length) await table.bulkDelete(deletes);
+    if (puts.length) await table.bulkPut(puts);
+  }
+  if (!sameRow(previous.settings, next.settings)) {
+    if (next.settings) await db.settings.put(next.settings);
+    else await db.settings.clear();
+  }
+}
+
+/** Replays the whole log and brings the tables and the marker up to date. `warm` lets it write only the differences. */
+async function replayAll(warm: Warm | null): Promise<void> {
+  const ops = await db.operations.toArray();
+  const next = reduceAll(ops);
+  try {
+    if (warm) await writeDiff(warm.state, next);
+    else await writeProjections(next);
+    await storeMarker(next, markerOf(ops));
+  } catch (error) {
+    cache = null;
+    throw error;
+  }
+}
+
+function touchedProducts(op: SyncOperation): Set<string> {
+  const payload = (op.payload ?? {}) as { productId?: string; lines?: { productId: string }[] };
+  const ids = new Set<string>();
+  if (payload.productId) ids.add(payload.productId);
+  for (const line of payload.lines ?? []) ids.add(line.productId);
+  return ids;
+}
+
+/** Applies one in-order operation to the in-memory state and writes only the rows it changed. */
+async function applyIncrementally(warm: Warm, op: SyncOperation): Promise<void> {
+  const { state } = warm;
+  const touched = touchedProducts(op);
+  const lotsBefore = new Map<string, number>();
+  for (const lot of Object.values(state.lots)) if (touched.has(lot.productId)) lotsBefore.set(lot.id, lot.remainingBase);
+  try {
+    applyOperation(state, op);
+    const id = (op.payload as { id?: string }).id ?? "";
+    const own = op.type === "sale.create" ? state.sales[id] : op.type === "repayment.create" ? state.repayments[id] : op.type === "stock.entry" ? state.stockEntries[id] : state.adjustments[id];
+    const products = [...touched].map((productId) => state.products[productId]).filter(Boolean);
+    const lots = Object.values(state.lots).filter((lot) => touched.has(lot.productId) && lotsBefore.get(lot.id) !== lot.remainingBase);
+    if (products.length) await db.products.bulkPut(products);
+    if (lots.length) await db.lots.bulkPut(lots);
+    if (own) {
+      if (op.type === "sale.create") await db.sales.put(own as Sale);
+      else if (op.type === "repayment.create") await db.repayments.put(own as Repayment);
+      else if (op.type === "stock.entry") await db.stockEntries.put(own as StoredEntry);
+      else await db.stockAdjustments.put(own as StoredAdjustment);
+    }
+    await storeMarker(state, { build: BUILD, count: warm.marker.count + 1, lastAt: op.createdAt, lastId: op.id });
+  } catch (error) {
+    cache = null;
+    throw error;
+  }
+}
+type StoredEntry = AppState["stockEntries"][string];
+type StoredAdjustment = AppState["adjustments"][string];
+
+/**
+ * Adds operations to the log and updates the projections, in the caller's transaction.
+ * One in-order operation takes the fast path; anything else replays the log.
+ */
+async function appendAndProject(fresh: SyncOperation[]): Promise<void> {
+  const warm = await tablesWarm();
+  const countBefore = await db.operations.count();
+  await db.operations.bulkAdd(fresh.map((item): StoredOperation => ({ ...item, synced: false, seq: null })));
+  const only = fresh.length === 1 ? fresh[0] : null;
+  const inOrder = warm !== null && only !== null && warm.marker.count === countBefore && INCREMENTAL_TYPES.has(only.type) && compareOps({ createdAt: warm.marker.lastAt, id: warm.marker.lastId }, only) < 0;
+  if (inOrder) await applyIncrementally(warm, only);
+  else await replayAll(warm);
+}
 
 export async function commitOperation(op: SyncOperation): Promise<void> {
   await db.transaction("rw", writeTables(), async () => {
     const existing = await db.operations.get(op.id);
     if (existing) return;
     if (op.type === "sale.create") await assertSaleInTransaction(op.payload as SaleInput);
+    if (op.type === "sale.void") await assertVoidInTransaction(op.payload as SaleVoidInput);
     if (op.type === "repayment.create") await assertRepaymentInTransaction(op.payload as Repayment);
     if (op.type === "stock.adjustment") await assertAdjustmentInTransaction(op.payload as StockAdjustmentInput);
-    await db.operations.add({ ...op, synced: false, seq: null });
-    await writeProjections(reduceAll(await db.operations.toArray()));
+    await appendAndProject([op]);
   });
 }
 
@@ -58,8 +255,7 @@ export async function commitOperations(ops: SyncOperation[]): Promise<{ added: n
     const known = new Set((await db.operations.bulkGet(ops.map((item) => item.id))).filter(Boolean).map((item) => item!.id));
     const fresh = ops.filter((item, index) => !known.has(item.id) && ops.findIndex((other) => other.id === item.id) === index);
     if (!fresh.length) return { added: 0 };
-    await db.operations.bulkAdd(fresh.map((item) => ({ ...item, synced: false, seq: null })));
-    await writeProjections(reduceAll(await db.operations.toArray()));
+    await appendAndProject(fresh);
     return { added: fresh.length };
   });
 }
@@ -68,8 +264,9 @@ async function assertSaleInTransaction(input: SaleInput): Promise<void> {
   const settings = await db.settings.get("main");
   const message = validateSale(input, Boolean(settings?.creditEnabled));
   if (message) throw new Error(message);
-  const products = await db.products.toArray();
-  const byId = new Map(products.map((product) => [product.id, product]));
+  if (input.discount !== undefined) await assertOwnerActing(input.discountById ?? "", "accorder une remise");
+  const wanted = [...new Set(input.lines.map((line) => line.productId))];
+  const byId = new Map((await db.products.bulkGet(wanted)).filter(Boolean).map((product) => [product!.id, product!]));
   const lines = input.lines.map((line) => ({
     productId: line.productId,
     baseQuantity: toBaseQuantity(line.quantity, line.factor),
@@ -82,6 +279,29 @@ async function assertSaleInTransaction(input: SaleInput): Promise<void> {
   assertEnoughStock(requests);
 }
 
+/**
+ * Cancelling a sale and granting a discount are the owner's alone. The person must be an active owner in this
+ * shop, and the device must not be a till (the server refuses those operations from a till too).
+ */
+async function assertOwnerActing(sellerId: string, action: string): Promise<void> {
+  const who = sellerId ? await db.sellers.get(sellerId) : undefined;
+  if (!who || who.role !== "owner" || !who.active) throw new Error(`Seul le gérant peut ${action}.`);
+  if (getDeviceRole() === "till") throw new Error(`Cette caisse ne peut pas ${action} : utilisez l'appareil du gérant.`);
+}
+
+async function assertVoidInTransaction(input: SaleVoidInput): Promise<void> {
+  const message = validateSaleVoid(input);
+  if (message) throw new Error(message);
+  await assertOwnerActing(input.sellerId, "annuler une vente");
+  const sale = await db.sales.get(input.saleId);
+  if (!sale) throw new Error("Vente introuvable.");
+  if (sale.voided) throw new Error("Cette vente est déjà annulée.");
+  if (sale.paymentMethod === "credit" && sale.customerId) {
+    const balance = customerBalance(await currentState(), sale.customerId);
+    if (balance - sale.total < 0) throw new Error("Ce client a déjà remboursé plus que le crédit restant après cette annulation : annulez d'abord ou corrigez ses remboursements.");
+  }
+}
+
 async function assertAdjustmentInTransaction(input: StockAdjustmentInput): Promise<void> {
   const message = validateAdjustment(input);
   if (message) throw new Error(message);
@@ -92,12 +312,14 @@ async function assertAdjustmentInTransaction(input: StockAdjustmentInput): Promi
 
 async function assertRepaymentInTransaction(input: Repayment): Promise<void> {
   if (!Number.isInteger(input.amount) || input.amount <= 0) throw new Error("Montant invalide.");
-  const state = reduceAll(await db.operations.toArray());
-  const balance = customerBalance(state, input.customerId);
+  const balance = customerBalance(await currentState(), input.customerId);
   if (input.amount > balance) throw new Error("Le remboursement dépasse le crédit en cours.");
 }
 
+/** Writes the whole state, replacing every projection table. Forgets the marker: the caller stores a new one. */
 export async function writeProjections(state: AppState): Promise<void> {
+  await db.meta.delete(MARKER_KEY);
+  cache = null;
   await db.products.clear();
   await db.sales.clear();
   await db.stockEntries.clear();
@@ -132,20 +354,46 @@ export async function writeProjections(state: AppState): Promise<void> {
   if (state.settings) await db.settings.put(state.settings);
 }
 
+/** Replays the whole log and refreshes the projections (only the rows that changed when the tables are known). */
 export async function rebuildProjections(): Promise<void> {
   await db.transaction("rw", writeTables(), async () => {
-    const ops = await db.operations.toArray();
-    await writeProjections(reduceAll(ops));
+    await replayAll(await tablesWarm());
   });
+}
+
+/**
+ * Start-up: skips the replay when the stored projections were built from exactly the operations
+ * in the log, by this build of the app. Otherwise replays once. Returns what it did.
+ */
+export async function ensureProjections(): Promise<"skipped" | "rebuilt"> {
+  const current = await db.transaction("r", [db.operations, db.meta], async () => {
+    const marker = parseMarker((await db.meta.get(MARKER_KEY))?.value);
+    if (!marker || marker.build !== BUILD) return false;
+    return marker.count === (await db.operations.count()) && Boolean(await db.operations.get(marker.lastId));
+  });
+  if (current) return "skipped";
+  await rebuildProjections();
+  return "rebuilt";
+}
+
+/** The current state without replaying the log when the in-memory state is up to date. The result must not be modified. */
+async function currentState(): Promise<AppState> {
+  const count = await db.operations.count();
+  const warm = await tablesWarm();
+  if (warm && warm.marker.count === count) return warm.state;
+  return reduceAll(await db.operations.toArray());
+}
+
+/** Credit balance of every customer who has bought on credit or repaid. */
+export async function creditBalances(): Promise<Record<string, number>> {
+  return Object.fromEntries(customerBalances(await currentState()));
 }
 
 export async function importOperations(ops: SyncOperation[]): Promise<void> {
   await db.transaction("rw", writeTables(), async () => {
-    for (const op of ops) {
-      const existing = await db.operations.get(op.id);
-      if (!existing) await db.operations.add({ ...op, synced: false, seq: null });
-    }
-    await writeProjections(reduceAll(await db.operations.toArray()));
+    const known = new Set((await db.operations.bulkGet(ops.map((item) => item.id))).filter(Boolean).map((item) => item!.id));
+    const fresh = ops.filter((item, index) => !known.has(item.id) && ops.findIndex((other) => other.id === item.id) === index);
+    if (fresh.length) await appendAndProject(fresh);
   });
 }
 
@@ -159,13 +407,19 @@ export async function saveSettings(settings: Settings): Promise<void> {
 
 export async function saveSeller(seller: Seller): Promise<void> {
   let pin = seller.pin;
+  let pinLength = pinLengthOf(seller);
   if (!isHashedPin(pin)) {
-    const pinError = validatePin(pin);
+    // A new code has six digits. The only four-digit code accepted is an old one being stored hashed (the sign-in
+    // upgrade), which says so with pinLength: 4.
+    const upgrade = seller.pinLength === LEGACY_PIN_LENGTH && /^\d{4}$/.test(pin);
+    pinLength = upgrade ? LEGACY_PIN_LENGTH : PIN_LENGTH;
+    const pinError = validatePin(pin, pinLength);
     if (pinError) throw new Error(pinError);
+    if (!upgrade && isWeakPin(pin)) throw new Error("Ce code est trop simple. Choisissez-en un autre.");
     pin = await hashPin(pin);
   }
   if (!seller.name.trim()) throw new Error("Indiquez le nom.");
-  await commitOperation(op("seller.upsert", { ...seller, pin }, seller.updatedAt));
+  await commitOperation(op("seller.upsert", { ...seller, pin, pinLength }, seller.updatedAt));
 }
 
 export async function saveProduct(input: ProductInput): Promise<void> {
@@ -303,6 +557,11 @@ export async function saveSale(input: SaleInput): Promise<void> {
   await commitOperation(op("sale.create", input, input.createdAt));
 }
 
+/** Cancels a sale or takes the goods back. Owner only; the sale stays in the log, marked as cancelled. */
+export async function saveSaleVoid(input: SaleVoidInput): Promise<void> {
+  await commitOperation(op("sale.void", input, input.createdAt, input.id));
+}
+
 export async function saveRepayment(input: Repayment): Promise<void> {
   await commitOperation(op("repayment.create", input, input.createdAt));
 }
@@ -313,6 +572,5 @@ export async function getCursor(): Promise<number> {
 }
 
 export async function customerBalanceNow(customerId: string): Promise<number> {
-  const state = reduceAll(await db.operations.toArray());
-  return customerBalance(state, customerId);
+  return customerBalance(await currentState(), customerId);
 }

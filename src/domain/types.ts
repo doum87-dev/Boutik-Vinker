@@ -32,6 +32,7 @@ export type OperationType =
   | "day.close"
   | "supplier.upsert"
   | "sale.create"
+  | "sale.void"
   | "repayment.create";
 
 export interface SyncOperation<T = unknown> {
@@ -63,6 +64,8 @@ export interface Seller {
   id: string;
   name: string;
   pin: string;
+  /** Digits in the code: 6 for a code set after the change; missing means an older 4-digit code. */
+  pinLength?: number;
   role: "owner" | "seller";
   active: boolean;
   updatedAt: string;
@@ -214,8 +217,11 @@ export interface SaleLineInput {
 
 export interface SaleLine extends SaleLineInput {
   baseQuantity: number;
+  /** What the line brings in, after its share of the ticket discount. */
   lineTotal: number;
   lineCost: number;
+  /** This line's share of the ticket discount, in F CFA (absent when there is none). */
+  lineDiscount?: number;
 }
 
 export interface SaleInput {
@@ -229,13 +235,44 @@ export interface SaleInput {
   customerId: string | null;
   customerName: string | null;
   lines: SaleLineInput[];
+  /** Discount on the whole ticket, in whole F CFA. Owner only: it needs a reason and the owner who granted it. */
+  discount?: number;
+  discountReason?: string;
+  discountById?: string;
+  discountByName?: string;
+}
+
+/** Cancelling a sale or taking goods back. Owner only; the sale stays in the log, marked as cancelled. */
+export interface SaleVoidInput {
+  id: string;
+  createdAt: string;
+  saleId: string;
+  reason: string;
+  /** Put the goods back in stock (false when they cannot be sold again). */
+  restock: boolean;
+  sellerId: string;
+  sellerName: string;
+}
+
+export interface SaleVoid {
+  id: string;
+  at: string;
+  reason: string;
+  restock: boolean;
+  byId: string;
+  byName: string;
 }
 
 export interface Sale extends Omit<SaleInput, "lines"> {
   lines: SaleLine[];
+  /** Net total: the lines minus the discount. */
   total: number;
   cost: number;
   profit: number;
+  /** Total before the discount. */
+  grossTotal: number;
+  /** Set once the sale has been cancelled. A cancelled sale counts for nothing: revenue, profit, closing, credit. */
+  voided?: SaleVoid;
 }
 
 export interface Customer {

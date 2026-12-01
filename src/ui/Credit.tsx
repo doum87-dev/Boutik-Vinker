@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { customerBalance, reduceAll } from "../domain/reduce";
 import { createId } from "../domain/id";
 import { formatFcfa } from "../domain/money";
 import { PAYMENT_METHODS, type CashMethod, type Customer, type Repayment } from "../domain/types";
-import { saveCustomer, saveRepayment } from "../db/repository";
-import { db } from "../db/db";
+import { creditBalances, saveCustomer, saveRepayment } from "../db/repository";
 import { useCustomers, useSettingsRow } from "./hooks";
 import { useSession } from "./session";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -14,13 +12,13 @@ export function CreditPage() {
   const { seller } = useSession();
   const settings = useSettingsRow();
   const customers = useCustomers() ?? [];
-  const state = useLiveQuery(async () => reduceAll(await db.operations.toArray()), []);
+  const owed = useLiveQuery(() => creditBalances(), []);
   const balances = useMemo(() => {
     const map = new Map<string, number>();
-    if (!state) return map;
-    for (const customer of customers) map.set(customer.id, customerBalance(state, customer.id));
+    if (!owed) return map;
+    for (const customer of customers) map.set(customer.id, owed[customer.id] ?? 0);
     return map;
-  }, [state, customers]);
+  }, [owed, customers]);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);

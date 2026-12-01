@@ -8,12 +8,13 @@ import { abidjanDateISO, addCalendarDays, formatDateFr, formatDateTimeFr } from 
 import { createId } from "../domain/id";
 import { formatFcfa } from "../domain/money";
 import { PAYMENT_METHODS, type DayClosing } from "../domain/types";
-import { useSales } from "./hooks";
+import { useAllSales, useSales } from "./hooks";
 import { useSession } from "./session";
 
 export function DayClosePage() {
   const { seller } = useSession();
   const sales = useSales() ?? [];
+  const allSales = useAllSales() ?? [];
   const repayments = useLiveQuery(() => db.repayments.toArray(), []) ?? [];
   const closings = useLiveQuery(() => db.dayClosings.toArray(), []) ?? [];
   const [date, setDate] = useState(abidjanDateISO());
@@ -100,6 +101,8 @@ export function DayClosePage() {
   }, 0);
 
   const daySales = sales.filter((sale) => sale.createdAt.slice(0, 10) === date);
+  const dayVoided = allSales.filter((sale) => sale.voided && sale.createdAt.slice(0, 10) === date);
+  const voidedAfterCheck = previous ? dayVoided.filter((sale) => sale.voided && sale.voided.at > previous.createdAt) : [];
   const creditTotal = daySales.filter((sale) => sale.paymentMethod === "credit").reduce((sum, sale) => sum + sale.total, 0);
   const takenTotal = totals.methods.reduce((sum, method) => sum + method.expected, 0);
   const countedCount = active.filter((method) => countedNumber(method.method) !== null).length;
@@ -141,6 +144,25 @@ export function DayClosePage() {
         <p className="ok-note">Pointage déjà enregistré pour le {formatDateFr(date)} par {previous.sellerName} le {formatDateTimeFr(previous.createdAt)}. Un nouveau pointage s'ajoute à l'historique ; l'ancien est conservé.</p>
       )}
 
+      {voidedAfterCheck.length > 0 && previous && (
+        <p className="alert" role="status" style={{ margin: "8px 0" }}>
+          {voidedAfterCheck.length} vente{voidedAfterCheck.length > 1 ? "s" : ""} de cette journée {voidedAfterCheck.length > 1 ? "ont été annulées" : "a été annulée"} après le pointage du {formatDateTimeFr(previous.createdAt)} : les montants attendus ont changé, refaites le pointage.
+        </p>
+      )}
+      {dayVoided.length > 0 && (
+        <section className="card" aria-label="Ventes annulées" style={{ margin: "8px 0" }}>
+          <h3>Ventes annulées ce jour (non comptées)</h3>
+          {dayVoided.map((sale) => (
+            <div className="line" key={sale.id} style={{ gridTemplateColumns: "1fr auto" }}>
+              <span>
+                {sale.sellerName} · {sale.lines.map((line) => line.productName).join(", ")}
+                <br /><small className="muted">{sale.voided?.reason} · par {sale.voided?.byName} le {sale.voided ? formatDateTimeFr(sale.voided.at) : ""}</small>
+              </span>
+              <strong className="void-amount">{formatFcfa(sale.total)}</strong>
+            </div>
+          ))}
+        </section>
+      )}
       {active.length === 0 && <p className="muted">Aucun encaissement le {formatDateFr(date)}.</p>}
       {active.length > 0 && (
         <section className="card" aria-label="Résumé de la journée">

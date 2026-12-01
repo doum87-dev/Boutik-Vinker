@@ -9,7 +9,7 @@ import { formatFcfa } from "../domain/money";
 import { EXPIRY_BUCKETS, expiryBuckets, idleProducts, marginByProduct, restockSuggestions } from "../domain/reports";
 import { formatQty, formatQtyUnit } from "../domain/units";
 import { downloadFile, printReport, slug } from "./download";
-import { useAdjustments, useEntries, useLots, useProducts, useSales } from "./hooks";
+import { useAdjustments, useAllSales, useEntries, useLots, useProducts, useSales } from "./hooks";
 import { useSession } from "./session";
 
 type Tab = "expiry" | "margins" | "idle" | "restock" | "audit";
@@ -265,7 +265,8 @@ function AuditReport() {
   const [who, setWho] = useState("");
   const [shown, setShown] = useState(80);
 
-  const all = useMemo(() => buildAudit({ ops, entries, adjustments, closings }), [ops, entries, adjustments, closings]);
+  const allSales = useAllSales() ?? [];
+  const all = useMemo(() => buildAudit({ ops, entries, adjustments, closings, sales: allSales }), [ops, entries, adjustments, closings, allSales]);
   const people = useMemo(() => [...new Set(all.map((row) => row.sellerName).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [all]);
   const list = all.filter((row) => (kind === "all" || row.kind === kind) && (!who || row.sellerName === who));
   const label = (id: AuditKind) => AUDIT_KINDS.find((item) => item.id === id)?.label ?? id;

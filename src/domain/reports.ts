@@ -54,6 +54,7 @@ export interface MarginRow {
 export function marginByProduct(sales: Sale[], range?: { from: string; to: string }): MarginRow[] {
   const byProduct = new Map<string, MarginRow>();
   for (const sale of sales) {
+    if (sale.voided) continue;
     if (range && !(sale.createdAt >= range.from && sale.createdAt < range.to)) continue;
     for (const line of sale.lines) {
       const row = byProduct.get(line.productId) ?? { productId: line.productId, name: line.productName, baseQuantity: 0, revenue: 0, cost: 0, profit: 0, marginPct: null };
@@ -86,6 +87,7 @@ export interface IdleRow {
 export function idleProducts(products: Product[], sales: Sale[], days: number, now = new Date()): IdleRow[] {
   const last = new Map<string, string>();
   for (const sale of sales) {
+    if (sale.voided) continue;
     for (const line of sale.lines) {
       const seen = last.get(line.productId);
       if (!seen || sale.createdAt > seen) last.set(line.productId, sale.createdAt);
@@ -121,6 +123,7 @@ export interface RestockRow {
 export function restockSuggestions(products: Product[], sales: Sale[], now = new Date(), windowDays = 30, coverDays = 14): RestockRow[] {
   const sold = new Map<string, number>();
   for (const sale of sales) {
+    if (sale.voided) continue;
     const at = Date.parse(sale.createdAt);
     if (!(at <= now.getTime() && at > now.getTime() - windowDays * DAY)) continue;
     for (const line of sale.lines) sold.set(line.productId, (sold.get(line.productId) ?? 0) + line.baseQuantity);

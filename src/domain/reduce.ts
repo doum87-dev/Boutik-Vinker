@@ -13,6 +13,7 @@ import type {
   StockAdjustmentInput,
   StockCostInput,
   SaleLine,
+  SaleVoidInput,
   Seller,
   Settings,
   StockEntry,
@@ -71,8 +72,10 @@ export function reduceAll(ops: SyncOperation[]): AppState {
   for (const product of Object.values(state.products)) {
     product.lowStockThreshold = effectiveThreshold(product.thresholdOverride, product.category, state.settings?.categoryThresholds);
   }
+  // A cancellation whose clock is slightly behind the sale's sorts before it: it waits for the sale.
+  const pendingVoids = new Map<string, SaleVoidInput[]>();
   for (const op of sorted) {
-    if (!CATALOG.has(op.type)) applyMovement(state, op, costs);
+    if (!CATALOG.has(op.type)) applyMovement(state, op, costs, pendingVoids);
   }
   return state;
 }
@@ -138,7 +141,7 @@ function applyCatalog(state: AppState, op: SyncOperation): void {
   }
 }
 
-function applyMovement(state: AppState, op: SyncOperation, costs: Map<string, number>): void {
+function applyMovement(state: AppState, op: SyncOperation, costs: Map<string, number>, pendingVoids: Map<string, SaleVoidInput[]> = new Map()): void {
   if (!op.payload || typeof op.payload !== "object") return;
   switch (op.type) {
     case "stock.entry":
@@ -154,7 +157,10 @@ function applyMovement(state: AppState, op: SyncOperation, costs: Map<string, nu
       return;
     }
     case "sale.create":
-      applySale(state, op.payload as SaleInput);
+      applySale(state, op.payload as SaleInput, pendingVoids);
+      return;
+    case "sale.void":
+      applyVoid(state, op.payload as SaleVoidInput, pendingVoids);
       return;
     case "repayment.create": {
       const repayment = op.payload as Repayment;
@@ -221,9 +227,22 @@ function applyAdjustment(state: AppState, input: StockAdjustmentInput): void {
   state.adjustments[input.id] = { ...input, baseDelta: delta, cost: lineCostFromAverage(Math.abs(delta), product.avgCost) };
 }
 
-function applySale(state: AppState, input: SaleInput): void {
+/** Spreads a ticket discount over the lines in proportion to their amount; the last line takes the rounding remainder. */
+export function allocateDiscount(grossLines: number[], discount: number): number[] {
+  const gross = grossLines.reduce((sum, amount) => sum + amount, 0);
+  if (!(discount > 0) || !(gross > 0)) return grossLines.map(() => 0);
+  let left = discount;
+  return grossLines.map((amount, index) => {
+    const share = index === grossLines.length - 1 ? left : Math.min(left, Math.round((discount * amount) / gross));
+    left -= share;
+    return share;
+  });
+}
+
+function applySale(state: AppState, input: SaleInput, pendingVoids: Map<string, SaleVoidInput[]>): void {
   if (!input.id || state.sales[input.id] || !input.lines?.length) return;
   const lines: SaleLine[] = [];
+  const grossLines: number[] = [];
   for (const line of input.lines) {
     const baseQuantity = roundQty(line.quantity * line.factor);
     if (!(baseQuantity > 0)) continue;
@@ -235,25 +254,97 @@ function applySale(state: AppState, input: SaleInput): void {
       product.stockBase = roundQty(product.stockBase - baseQuantity);
       consumeLots(Object.values(state.lots), product.id, baseQuantity);
     }
+    grossLines.push(lineTotal);
     lines.push({ ...line, baseQuantity, lineTotal, lineCost });
   }
   if (!lines.length) return;
-  const total = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const grossTotal = grossLines.reduce((sum, amount) => sum + amount, 0);
+  // A discount is whole francs and never more than the ticket: anything else is ignored rather than trusted.
+  const requested = Number(input.discount ?? 0);
+  const discount = Number.isInteger(requested) && requested > 0 && requested <= grossTotal ? requested : 0;
+  if (discount > 0) {
+    allocateDiscount(grossLines, discount).forEach((share, index) => {
+      lines[index].lineDiscount = share;
+      lines[index].lineTotal = grossLines[index] - share;
+    });
+  }
+  const total = grossTotal - discount;
   const cost = lines.reduce((sum, line) => sum + line.lineCost, 0);
+  const { discount: _requested, discountReason, discountById, discountByName, ...rest } = input;
   const sale: Sale = {
-    ...input,
+    ...rest,
+    ...(discount > 0 ? { discount, discountReason, discountById, discountByName } : {}),
     lines,
+    grossTotal,
     total,
     cost,
     profit: total - cost,
   };
   state.sales[sale.id] = sale;
+  for (const waiting of pendingVoids.get(sale.id) ?? []) cancelSale(state, sale, waiting);
+  pendingVoids.delete(sale.id);
+}
+
+/** A cancellation is a no-op when the sale is unknown yet (it waits) or already cancelled (the first one wins). */
+function applyVoid(state: AppState, input: SaleVoidInput, pendingVoids: Map<string, SaleVoidInput[]>): void {
+  if (!input.id || !input.saleId) return;
+  const sale = state.sales[input.saleId];
+  if (!sale) {
+    pendingVoids.set(input.saleId, [...(pendingVoids.get(input.saleId) ?? []), input]);
+    return;
+  }
+  cancelSale(state, sale, input);
+}
+
+function cancelSale(state: AppState, sale: Sale, input: SaleVoidInput): void {
+  if (sale.voided) return;
+  const restock = Boolean(input.restock);
+  sale.voided = { id: input.id, at: input.createdAt, reason: String(input.reason ?? ""), restock, byId: input.sellerId, byName: input.sellerName };
+  if (!restock) return;
+  sale.lines.forEach((line, index) => {
+    const product = state.products[line.productId];
+    if (!product) return;
+    // The goods come back at the average cost they left at: the average cost does not move.
+    product.stockBase = roundQty(product.stockBase + line.baseQuantity);
+    const id = `${input.id}:${index}`;
+    state.lots[id] = { id, productId: product.id, productName: product.name, supplierName: "Retour de vente", expiryDate: null, remainingBase: line.baseQuantity, receivedBase: line.baseQuantity };
+  });
+}
+
+/**
+ * Operations that can be applied one at a time on top of a state already rebuilt from every older operation.
+ * Catalog edits (applied first, whatever their date) and stock.cost (rewrites the cost of past entries) are not
+ * in the list: they need a full replay.
+ */
+export const INCREMENTAL_TYPES = new Set<SyncOperation["type"]>(["sale.create", "repayment.create", "stock.entry", "stock.adjustment"]);
+
+const NO_COSTS = new Map<string, number>();
+
+/**
+ * Applies one movement to `state` in place. It gives the same result as replaying the whole log
+ * only when `op` sorts after every operation already in `state` (see compareOps) and is of an INCREMENTAL type.
+ * A new entry has no cost correction yet, hence the empty map.
+ */
+export function applyOperation(state: AppState, op: SyncOperation): void {
+  applyMovement(state, op, NO_COSTS);
+}
+
+/** Every customer's credit balance in one pass over the sales and repayments. */
+export function customerBalances(state: AppState): Map<string, number> {
+  const balances = new Map<string, number>();
+  for (const sale of Object.values(state.sales)) {
+    if (sale.paymentMethod === "credit" && sale.customerId && !sale.voided) balances.set(sale.customerId, (balances.get(sale.customerId) ?? 0) + sale.total);
+  }
+  for (const repayment of Object.values(state.repayments)) {
+    balances.set(repayment.customerId, (balances.get(repayment.customerId) ?? 0) - repayment.amount);
+  }
+  return balances;
 }
 
 export function customerBalance(state: AppState, customerId: string): number {
   let balance = 0;
   for (const sale of Object.values(state.sales)) {
-    if (sale.paymentMethod === "credit" && sale.customerId === customerId) balance += sale.total;
+    if (sale.paymentMethod === "credit" && sale.customerId === customerId && !sale.voided) balance += sale.total;
   }
   for (const repayment of Object.values(state.repayments)) {
     if (repayment.customerId === customerId) balance -= repayment.amount;

@@ -13,6 +13,8 @@ import { validateSale } from "../domain/validate";
 import { saveSale } from "../db/repository";
 import { BarcodeScanner } from "./BarcodeScanner";
 import { useCustomers, useProducts, useSales } from "./hooks";
+import { useManagerRights } from "./permissions";
+import { usePaging } from "./Pager";
 import { useSession } from "./session";
 
 interface CartLine {
@@ -42,6 +44,9 @@ export function SalePage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ total: number; method: PaymentMethod; sale: SaleInput } | null>(null);
   const [receipt, setReceipt] = useState<SaleInput | null>(null);
+  const canDiscount = useManagerRights();
+  const [discountText, setDiscountText] = useState("");
+  const [discountReason, setDiscountReason] = useState("");
 
   useEffect(() => {
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -62,6 +67,7 @@ export function SalePage() {
   const favorites = !query.trim() && category === "Tous"
     ? products.filter((product) => (ranking.get(product.id) ?? 0) > 0 && product.stockBase > 0).sort((a, b) => (ranking.get(b.id) ?? 0) - (ranking.get(a.id) ?? 0)).slice(0, 6)
     : [];
+  const { shown: pageProducts, pager } = usePaging(visible, [12, 24, 48, 96], 24, "Produits par page", `${query}|${category}`);
 
   const lines = useMemo(() => cart.flatMap((item) => {
     const product = products.find((candidate) => candidate.id === item.productId);
@@ -87,8 +93,19 @@ export function SalePage() {
     }
   }, [lines, products]);
 
-  const total = lines.reduce((sum, line) => sum + line.total, 0);
-  const issue = error || stockError;
+  const gross = lines.reduce((sum, line) => sum + line.total, 0);
+  // A discount is the owner's: the field only exists for an owner on an owner device, and the dépôt checks it again.
+  const discountTyped = canDiscount ? discountText.trim().replace(/\s/g, "") : "";
+  const discountAmount = discountTyped === "" ? 0 : Number(discountTyped);
+  const discountIssue =
+    discountTyped === "" ? null
+    : !Number.isInteger(discountAmount) || discountAmount <= 0 ? "La remise doit être un nombre entier de francs CFA."
+    : discountAmount >= gross ? "La remise doit rester inférieure au total du ticket."
+    : discountReason.trim().length < 3 ? "Indiquez le motif de la remise."
+    : null;
+  const discount = discountTyped !== "" && !discountIssue ? discountAmount : 0;
+  const total = gross - discount;
+  const issue = error || stockError || discountIssue;
 
   function addProduct(product: Product, unitId?: string, quantity = 1) {
     const unit = product.units.find((candidate) => candidate.id === unitId) ?? product.units.find((candidate) => candidate.factor === 1) ?? product.units[0];
@@ -136,6 +153,7 @@ export function SalePage() {
       customerId: method === "credit" ? customerId : null,
       customerName: method === "credit" ? customers.find((customer) => customer.id === customerId)?.name ?? null : null,
       lines: payloadLines,
+      ...(discount > 0 ? { discount, discountReason: discountReason.trim(), discountById: seller.id, discountByName: seller.name } : {}),
     };
     const message = validateSale(sale, creditEnabled);
     if (message || stockError) {
@@ -147,7 +165,9 @@ export function SalePage() {
       await saveSale(sale);
       setCart([]);
       setPaymentRef("");
-      setDone({ total: sale.lines.reduce((sum, line) => sum + Math.round(line.quantity * line.unitPrice), 0), method, sale });
+      setDiscountText("");
+      setDiscountReason("");
+      setDone({ total, method, sale });
       setError(null);
       setOpen(false);
     } catch (caught) {
@@ -194,7 +214,7 @@ export function SalePage() {
         )}
         <div className="product-list" style={{ marginTop: 12 }}>
           {visible.length === 0 && <p className="muted">Aucun produit. {seller.role === "owner" ? <Link to="/produits/nouveau">Ajouter un article</Link> : "Demandez au gérant de remplir le catalogue."}</p>}
-          {visible.map((product) => {
+          {pageProducts.map((product) => {
             const base = product.units.find((unit) => unit.factor === 1) ?? product.units[0];
             const extra = product.units.filter((unit) => unit.id !== base.id);
             const state = stockStatus(product);
@@ -223,6 +243,7 @@ export function SalePage() {
             );
           })}
         </div>
+        {pager}
       </section>
       <CartPanel
         open={open}
@@ -235,6 +256,13 @@ export function SalePage() {
         onPaymentRef={setPaymentRef}
         creditEnabled={creditEnabled}
         total={total}
+        gross={gross}
+        discount={discount}
+        canDiscount={canDiscount}
+        discountText={discountText}
+        discountReason={discountReason}
+        onDiscountText={setDiscountText}
+        onDiscountReason={setDiscountReason}
         issue={issue}
         busy={busy}
         onClose={() => setOpen(false)}
@@ -290,6 +318,13 @@ function CartPanel(props: {
   onPaymentRef: (value: string) => void;
   creditEnabled: boolean;
   total: number;
+  gross: number;
+  discount: number;
+  canDiscount: boolean;
+  discountText: string;
+  discountReason: string;
+  onDiscountText: (value: string) => void;
+  onDiscountReason: (value: string) => void;
   issue: string | null;
   busy: boolean;
   onClose: () => void;
@@ -358,7 +393,31 @@ function CartPanel(props: {
           </label>
         )
       )}
+      {props.canDiscount && props.lines.length > 0 && (
+        <details className="discount-box" open={props.discountText !== ""}>
+          <summary>Remise sur le ticket (gérant)</summary>
+          <label className="field">
+            <span>Montant de la remise (F CFA)</span>
+            <input aria-label="Montant de la remise" inputMode="numeric" value={props.discountText} onChange={(event) => props.onDiscountText(event.target.value)} placeholder="Ex. 500" />
+          </label>
+          <div className="chips" role="group" aria-label="Remise en pourcentage" style={{ marginBottom: 8 }}>
+            {[5, 10, 20].map((percent) => (
+              <button key={percent} type="button" className="chip" onClick={() => props.onDiscountText(String(Math.round((props.gross * percent) / 100)))}>{percent} %</button>
+            ))}
+          </div>
+          <label className="field">
+            <span>Motif (obligatoire)</span>
+            <input aria-label="Motif de la remise" value={props.discountReason} onChange={(event) => props.onDiscountReason(event.target.value)} maxLength={120} placeholder="Ex. client fidèle" />
+          </label>
+        </details>
+      )}
       {props.issue && <p className="alert" role="alert">{props.issue}</p>}
+      {props.discount > 0 && (
+        <>
+          <div className="total-row"><span>Sous-total</span><span>{formatFcfa(props.gross)}</span></div>
+          <div className="total-row"><span>Remise</span><span>−{formatFcfa(props.discount)}</span></div>
+        </>
+      )}
       <div className="total-row">
         <span>Total</span>
         <strong>{formatFcfa(props.total)}</strong>

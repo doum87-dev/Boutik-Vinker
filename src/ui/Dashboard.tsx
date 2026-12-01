@@ -1,12 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { summarize } from "../domain/dashboard";
-import { formatDateFr, formatLongDate, greeting, type Period } from "../domain/dates";
+import { formatDateFr, formatLongDate, greeting, previousLabel, type Period } from "../domain/dates";
+import type { TimeBucket } from "../domain/dashboard";
 import { stockStatus } from "../domain/inventory";
 import { formatFcfa } from "../domain/money";
 import { formatQtyUnit } from "../domain/units";
-import { paymentLabel, type PaymentMethod } from "../domain/types";
-import { useEntries, useLots, useProducts, useSales, useSellers } from "./hooks";
+import { paymentLabel, type PaymentMethod, type Sale } from "../domain/types";
+import { useAllSales, useEntries, useLots, useProducts, useSellers } from "./hooks";
+import { useManagerRights } from "./permissions";
+import { TicketCard } from "./TicketCard";
+import { VoidSaleDialog } from "./VoidSale";
 import { Receipt, type ReceiptData } from "./Receipt";
 import { useSession } from "./session";
 
@@ -22,7 +26,10 @@ export function DashboardPage() {
   const owner = seller.role === "owner";
   const products = useProducts() ?? [];
   const missingCosts = (useEntries() ?? []).filter((entry) => entry.costMissing).length;
-  const sales = useSales() ?? [];
+  // Every sale, cancelled ones included: summarize leaves them out of the figures and counts them apart.
+  const sales = useAllSales() ?? [];
+  const canVoid = useManagerRights();
+  const [voiding, setVoiding] = useState<Sale | null>(null);
   const lots = useLots() ?? [];
   const sellers = useSellers() ?? [];
   const [period, setPeriod] = useState<Period>("today");
@@ -54,12 +61,22 @@ export function DashboardPage() {
           <p className="kicker">{formatLongDate()}</p>
           <h2>{greeting()}, {seller.name.split(" ")[0]}</h2>
         </div>
-        <div className="tabs" role="tablist" aria-label="Période">
-          {PERIODS.map((item) => (
-            <button key={item.id} type="button" role="tab" aria-selected={period === item.id} onClick={() => setPeriod(item.id)}>
-              {item.label}
-            </button>
-          ))}
+        <div className="head-tools">
+          {owner && sellers.filter((item) => item.active).length > 1 && (
+            <select value={sellerFilter} onChange={(event) => setSellerFilter(event.target.value)} aria-label="Filtrer par vendeur">
+              <option value="">Toute l'équipe</option>
+              {sellers.filter((item) => item.active).map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+          )}
+          <div className="tabs" role="tablist" aria-label="Période">
+            {PERIODS.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={period === item.id} onClick={() => setPeriod(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       {owner && missingCosts > 0 && (
@@ -67,28 +84,18 @@ export function DashboardPage() {
           {missingCosts} entrée{missingCosts > 1 ? "s" : ""} de stock sans prix d'achat : les bénéfices sont incomplets. <Link to="/stock?onglet=entrees">Compléter</Link>
         </p>
       )}
-      {owner && sellers.filter((item) => item.active).length > 1 && (
-        <label className="field">
-          <span>Vendeur</span>
-          <select value={sellerFilter} onChange={(event) => setSellerFilter(event.target.value)} aria-label="Filtrer par vendeur">
-            <option value="">Toute l'équipe</option>
-            {sellers.filter((item) => item.active).map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div className="stats">
+      <div className="stats dash">
         <section className="hero-stat" aria-label="Chiffre d'affaires">
           <p>Chiffre d'affaires</p>
           <strong>{formatFcfa(summary.revenue)}</strong>
-          <span className="muted">{summary.saleCount} vente{summary.saleCount > 1 ? "s" : ""}</span>
+          <Delta now={summary.revenue} before={summary.previous.revenue} period={period} />
         </section>
         {owner ? (
           <section className="hero-stat profit" aria-label="Bénéfice">
             <p>Bénéfice</p>
             <strong>{formatFcfa(summary.profit)}</strong>
             <span>{summary.revenue > 0 ? `${Math.round((summary.profit / summary.revenue) * 100)} % de marge` : "Aucune vente"}</span>
+            <Delta now={summary.profit} before={summary.previous.profit} period={period} />
           </section>
         ) : (
           <section className="hero-stat">
@@ -97,8 +104,23 @@ export function DashboardPage() {
             <span className="muted">Espèces encaissées</span>
           </section>
         )}
+        <div className="kpi"><span>Tickets</span><strong>{summary.saleCount}</strong><small>{summary.previous.saleCount} {previousLabel(period)}</small></div>
+        <div className="kpi"><span>Panier moyen</span><strong>{formatFcfa(summary.averageBasket)}</strong><small>par ticket</small></div>
       </div>
-      <div className="grid-3">
+      {owner && (summary.discountTotal > 0 || summary.voidedCount > 0) && (
+        <div className="kpi-row" aria-label="Remises et annulations">
+          {summary.discountTotal > 0 && <Link to="/ventes" className="kpi warn"><span>Remises accordées</span><strong>{formatFcfa(summary.discountTotal)}</strong><small>voir l'historique</small></Link>}
+          {summary.voidedCount > 0 && <Link to="/ventes" className="kpi danger"><span>Ventes annulées</span><strong>{summary.voidedCount}</strong><small>{formatFcfa(summary.voidedTotal)} non comptés</small></Link>}
+        </div>
+      )}
+      <section className="card" aria-label="Ventes dans le temps">
+        <div className="row-between">
+          <h3>{period === "today" ? "Ventes par heure" : "Ventes par jour"}</h3>
+          <span className="muted">{summary.buckets.some((item) => item.total > 0) ? `Pic : ${peak(summary.buckets)}` : ""}</span>
+        </div>
+        <TimeChart buckets={summary.buckets} />
+      </section>
+      <div className="grid-3" style={{ marginTop: 10 }}>
         <section className="card" aria-label="Encaissements">
           <h3>Encaissements</h3>
           {summary.payments.length === 0 && <p className="muted">Aucune vente sur cette période.</p>}
@@ -153,19 +175,16 @@ export function DashboardPage() {
         </section>
       )}
       {receipt && <Receipt sale={receipt} settings={settings} onClose={() => setReceipt(null)} />}
+      {voiding && <VoidSaleDialog sale={voiding} onClose={() => setVoiding(null)} />}
       <section className="card" style={{ marginTop: 12 }} aria-label="Dernières ventes">
-        <h3>Derniers tickets</h3>
+        <div className="row-between">
+          <h3>Derniers tickets</h3>
+          <Link to="/ventes">Tout voir</Link>
+        </div>
         {recent.length === 0 && <p className="muted">Aucune vente enregistrée.</p>}
-        <div className="grid-2" style={{ marginTop: 8 }}>
+        <div className="ticket-list">
           {recent.map((sale) => (
-            <article className="ticket" key={sale.id} style={{ padding: 12, boxShadow: "none" }}>
-              <div className="row-between">
-                <strong>{formatFcfa(sale.total)}</strong>
-                <span className="badge">{paymentLabel(sale.paymentMethod)}</span>
-              </div>
-              <p className="muted">{sale.sellerName} · {sale.lines.map((line) => `${formatQtyUnit(line.quantity, line.unitName)} ${line.productName}`).join(", ")}</p>
-              <button type="button" className="text-btn" onClick={() => setReceipt(sale)}>Reçu</button>
-            </article>
+            <TicketCard compact key={sale.id} sale={sale} canVoid={canVoid} onReceipt={() => setReceipt(sale)} onVoid={() => setVoiding(sale)} />
           ))}
         </div>
       </section>
@@ -174,10 +193,42 @@ export function DashboardPage() {
 }
 
 function payColor(method: PaymentMethod): string {
-  if (method === "especes") return "#1e2939";
+  if (method === "especes") return "var(--pay-cash)";
   if (method === "orange_money") return "#ff6900";
   if (method === "mtn_momo") return "#f0b100";
   if (method === "moov_money") return "#104e64";
   if (method === "wave") return "#00b8db";
   return "#6a7282";
+}
+
+/** "▲ +12 % hier": how this figure moved against the same stretch of the previous period. */
+function Delta({ now, before, period }: { now: number; before: number; period: Period }) {
+  if (now === 0 && before === 0) return <span className="muted">Aucune vente</span>;
+  if (before === 0) return <span className="delta up">Rien {previousLabel(period)}</span>;
+  const pct = Math.round(((now - before) / Math.abs(before)) * 100);
+  if (pct === 0) return <span className="delta">= {previousLabel(period)}</span>;
+  return <span className={pct > 0 ? "delta up" : "delta down"}>{pct > 0 ? "▲ +" : "▼ −"}{Math.abs(pct)} % vs {previousLabel(period)}</span>;
+}
+
+function peak(buckets: TimeBucket[]): string {
+  const best = buckets.reduce((top, item) => (item.total > top.total ? item : top), buckets[0]);
+  return `${best.label} · ${formatFcfa(best.total)}`;
+}
+
+function TimeChart({ buckets }: { buckets: TimeBucket[] }) {
+  const max = Math.max(1, ...buckets.map((item) => item.total));
+  // Show about eight labels so they never collide, whatever the number of bars.
+  const step = Math.max(1, Math.ceil(buckets.length / 8));
+  return (
+    <div className="chart" role="img" aria-label={`Ventes : ${buckets.map((item) => `${item.label} ${formatFcfa(item.total)}`).join(", ")}`}>
+      {buckets.map((item, index) => (
+        <div className="chart-col" key={item.key} title={`${item.label} : ${formatFcfa(item.total)} · ${item.count} vente${item.count > 1 ? "s" : ""}`}>
+          <div className="chart-bar-wrap">
+            <div className={item.current ? "chart-bar now" : item.total > 0 ? "chart-bar" : "chart-bar empty"} style={{ height: `${item.total > 0 ? Math.max(4, (item.total / max) * 100) : 2}%` }} />
+          </div>
+          <span className="chart-label">{index % step === 0 || item.current ? item.label : ""}</span>
+        </div>
+      ))}
+    </div>
+  );
 }

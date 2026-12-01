@@ -28,7 +28,7 @@ export function dayTotals(sales: Sale[], repayments: Repayment[], date: string):
   const totals = new Map<CashMethod, MethodTotal>(PAYMENT_METHODS.map((method) => [method.id, { method: method.id, expected: 0, count: 0 }]));
   const mobileSales: Sale[] = [];
   for (const sale of sales) {
-    if (sale.createdAt.slice(0, 10) !== date || sale.paymentMethod === "credit") continue;
+    if (sale.voided || sale.createdAt.slice(0, 10) !== date || sale.paymentMethod === "credit") continue;
     const entry = totals.get(sale.paymentMethod);
     if (!entry) continue;
     entry.expected += sale.total;
