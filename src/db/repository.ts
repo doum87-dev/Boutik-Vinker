@@ -2,7 +2,7 @@ import type { Table } from "dexie";
 import { applyOperation, compareOps, customerBalance, customerBalances, emptyState, INCREMENTAL_TYPES, reduceAll } from "../domain/reduce";
 import { createId } from "../domain/id";
 import { can, type PermissionId } from "../domain/permissions";
-import { addPermission, loanBalances, validateLedgerEntry, validateLedgerVoid, voidPermission } from "../domain/ledger";
+import { addPermission, ledgerKindLabel, loanBalances, validateLedgerEntry, validateLedgerVoid, voidPermission } from "../domain/ledger";
 import { aggregateBase, assertEnoughStock, StockError } from "../domain/stock";
 import { toBaseQuantity } from "../domain/units";
 import type {
@@ -607,6 +607,43 @@ export async function saveLedgerEntry(input: LedgerEntryInput): Promise<void> {
 
 export async function saveLedgerVoid(input: LedgerVoidInput): Promise<void> {
   await commitOperation(op("ledger.void", input, input.createdAt, input.id));
+}
+
+/**
+ * Fixes the type of a line typed in wrongly (a charge entered as money put in, or the other way round).
+ * The log is append-only, so the old line is cancelled and an identical one is written with the right type,
+ * both in one transaction: either both exist or neither does. Loans are left out (they have instalments attached).
+ */
+export async function changeLedgerKind(entryId: string, kind: "expense" | "capital", category: string, label: string, seller: { id: string; name: string }): Promise<void> {
+  await db.transaction("rw", writeTables(), async () => {
+    const old = (await currentState()).ledger[entryId];
+    if (!old) throw new Error("Ligne introuvable.");
+    if ((old.kind !== "expense" && old.kind !== "capital") || old.kind === kind) throw new Error("Ce type de ligne ne peut pas être changé.");
+    const now = Date.now();
+    const voidInput: LedgerVoidInput = {
+      id: createId(),
+      createdAt: new Date(now).toISOString(),
+      entryId,
+      reason: `Type corrigé : ${ledgerKindLabel(old.kind)} → ${ledgerKindLabel(kind)}`,
+      sellerId: seller.id,
+      sellerName: seller.name,
+    };
+    await assertLedgerVoidInTransaction(voidInput);
+    await appendAndProject([op("ledger.void", voidInput, voidInput.createdAt, voidInput.id)]);
+    const { voided: _voided, ...base } = old;
+    const created: LedgerEntryInput = {
+      ...base,
+      id: createId(),
+      createdAt: new Date(now + 1).toISOString(),
+      kind,
+      category: kind === "expense" ? category : "",
+      label: label.trim(),
+      sellerId: seller.id,
+      sellerName: seller.name,
+    };
+    await assertLedgerInTransaction(created);
+    await appendAndProject([op("ledger.create", created, created.createdAt, created.id)]);
+  });
 }
 
 export async function saveRepayment(input: Repayment): Promise<void> {

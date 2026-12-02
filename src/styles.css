@@ -907,3 +907,13 @@ a.kpi { text-decoration: none; }
 .credit-who { display: flex; flex-direction: column; min-width: 0; }
 .credit-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
 .credit-due { color: var(--danger); white-space: nowrap; }
+
+.install-prompt {
+  position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 60;
+  max-width: 460px; margin: 0 auto; padding: 12px 14px; border-radius: 14px;
+  background: var(--surface, #fff); color: var(--fg); border: 1px solid var(--line, #d8dde3);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); display: grid; gap: 8px;
+}
+.install-prompt p { margin: 2px 0 0; font-size: 0.9rem; color: var(--muted, #5b6470); }
+.install-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+@media (min-width: 900px) { .install-prompt { left: auto; right: 20px; bottom: 20px; margin: 0; } }

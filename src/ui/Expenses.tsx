@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { saveLedgerEntry, saveLedgerVoid } from "../db/repository";
+import { changeLedgerKind, saveLedgerEntry, saveLedgerVoid } from "../db/repository";
 import { abidjanDateISO, formatDateFr, periodRange, type Period } from "../domain/dates";
 import { createId } from "../domain/id";
 import { addPermission, EXPENSE_CATEGORIES, LEDGER_KINDS, ledgerDirection, ledgerKindLabel, ledgerStamp, loanBalances, summarizeExpenses, treasury, voidPermission } from "../domain/ledger";
@@ -26,6 +26,7 @@ export function ExpensesPage() {
   const [period, setPeriod] = useState<Period>("month");
   const [adding, setAdding] = useState<{ kind: LedgerKind; loanId?: string } | null>(null);
   const [cancelling, setCancelling] = useState<LedgerEntry | null>(null);
+  const [retyping, setRetyping] = useState<LedgerEntry | null>(null);
   const all = entries ?? [];
 
   const range = periodRange(period);
@@ -113,11 +114,13 @@ export function ExpensesPage() {
               {ledgerDirection(entry.kind) > 0 ? "+" : "−"}{formatFcfa(entry.amount)}
             </strong>
             <span className="ticket-actions">
+              {!entry.voided && (entry.kind === "expense" || entry.kind === "capital") && can(seller, voidPermission(entry.kind)) && can(seller, addPermission(entry.kind === "expense" ? "capital" : "expense")) && <button type="button" className="text-btn" onClick={() => setRetyping(entry)}>Changer le type</button>}
               {!entry.voided && can(seller, voidPermission(entry.kind)) && <button type="button" className="text-btn" style={{ color: "var(--danger)" }} onClick={() => setCancelling(entry)}>Annuler</button>}
             </span>
           </article>
         ))}
       </section>
+      {retyping && <RetypeDialog entry={retyping} onClose={() => setRetyping(null)} />}
       {cancelling && <CancelDialog entry={cancelling} onClose={() => setCancelling(null)} />}
     </div>
   );
@@ -239,6 +242,53 @@ function CancelDialog({ entry, onClose }: { entry: LedgerEntry; onClose: () => v
         {error && <p className="alert" role="alert">{error}</p>}
         <div className="actions">
           <button className="danger-btn" type="submit" disabled={busy || reason.trim().length < 3}>{busy ? "Annulation…" : "Annuler la ligne"}</button>
+          <button type="button" className="text-btn" onClick={onClose}>Garder</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+
+function RetypeDialog({ entry, onClose }: { entry: LedgerEntry; onClose: () => void }) {
+  const { seller } = useSession();
+  const target = entry.kind === "expense" ? "capital" : "expense";
+  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES.includes(entry.label as never) ? entry.label : EXPENSE_CATEGORIES[0]);
+  const [label, setLabel] = useState(entry.label || entry.party);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function confirm(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await changeLedgerKind(entry.id, target, category, label, seller);
+      onClose();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Le type n'a pas été changé.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="retype-ledger" onClick={(event) => event.stopPropagation()} onSubmit={(event) => void confirm(event)}>
+        <h2 id="retype-ledger">Changer le type</h2>
+        <p className="lede">{ledgerKindLabel(entry.kind)} · {formatFcfa(entry.amount)} · {formatDateFr(entry.date)} → <strong>{ledgerKindLabel(target)}</strong></p>
+        <p className="muted" style={{ margin: "8px 0" }}>L'ancienne ligne est annulée (elle reste visible) et une ligne identique est créée avec le bon type.</p>
+        {target === "expense" && (
+          <label className="field">
+            <span>Catégorie</span>
+            <select aria-label="Catégorie" value={category} onChange={(event) => setCategory(event.target.value)}>
+              {EXPENSE_CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="field"><span>{target === "expense" ? "Description" : "Note (facultatif)"}</span><input aria-label="Description" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={120} required={target === "expense"} /></label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <div className="actions">
+          <button className="primary" type="submit" disabled={busy}>{busy ? "Enregistrement…" : "Changer le type"}</button>
           <button type="button" className="text-btn" onClick={onClose}>Garder</button>
         </div>
       </form>

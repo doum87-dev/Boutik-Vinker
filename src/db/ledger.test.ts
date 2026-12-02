@@ -6,7 +6,7 @@ import { loanBalances, treasury } from "../domain/ledger";
 import type { LedgerEntry, LedgerEntryInput, LedgerVoidInput, Seller, Settings } from "../domain/types";
 import { db } from "./db";
 import { clearAll, expectSameAsReplay } from "./projectionKit";
-import { commitOperations, op, rebuildProjections, saveLedgerEntry, saveLedgerVoid } from "./repository";
+import { changeLedgerKind, commitOperations, op, rebuildProjections, saveLedgerEntry, saveLedgerVoid } from "./repository";
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 9, 1, 8, 0, 0) + seconds * 1000).toISOString();
 const owner: Seller = { id: "owner", name: "Awa", pin: "x", role: "owner", active: true, updatedAt: at(0) } as Seller;
@@ -120,5 +120,27 @@ describe("dépenses, fonds et prêts", () => {
     expect(mine.netProfit).toBe(-15000);
     expect(mine.previousNetProfit).toBe(-4000);
     expect(summarize({ ...base, sellerId: "till1" }).expenses.total).toBe(0);
+  });
+
+  test("changer le type d'une ligne : l'ancienne est annulée, la nouvelle compte comme dépense", async () => {
+    await saveLedgerEntry(line("c1", 10, { kind: "capital", category: "", label: "Loyer", amount: 40000 }));
+    await changeLedgerKind("c1", "expense", "Loyer", "Loyer", owner);
+    const rows = await db.ledger.toArray();
+    expect(rows).toHaveLength(2);
+    expect((await db.ledger.get("c1"))?.voided?.reason).toMatch(/Fonds injecté → Dépense/);
+    const fresh = rows.find((row) => row.id !== "c1");
+    expect(fresh).toMatchObject({ kind: "expense", category: "Loyer", amount: 40000, date: "2026-10-01" });
+    expect(fresh?.voided).toBeUndefined();
+    expect(treasury(rows).owed).toBe(0);
+    await expect(changeLedgerKind("c1", "expense", "Loyer", "Loyer", owner)).rejects.toThrow(/déjà annulée/);
+    await expectSameAsReplay();
+  });
+
+  test("changer le type sans le droit d'ajouter ce type n'écrit rien", async () => {
+    await saveLedgerEntry(line("c1", 10, { kind: "capital", category: "", label: "Loyer" }));
+    await commitOperations([op("seller.upsert", { ...owner, permissions: { expenseAdd: false }, updatedAt: at(1) }, at(1), "so2")]);
+    await expect(changeLedgerKind("c1", "expense", "Loyer", "Loyer", owner)).rejects.toThrow(/administrateur/);
+    expect(await db.ledger.count()).toBe(1);
+    expect((await db.ledger.get("c1"))?.voided).toBeUndefined();
   });
 });
