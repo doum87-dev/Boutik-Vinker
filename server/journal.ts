@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { normalizePermissions } from "../src/domain/permissions.ts";
 import { DEFAULT_SHOP } from "./shops.ts";
 
 /**
@@ -78,6 +79,8 @@ export async function pushOperations(
   /** Per-device rule: operations it returns false for are rejected. */
   policy?: (op: IncomingOperation) => boolean,
   shopId: string = DEFAULT_SHOP,
+  /** True for what a device pushes: the rights the administrator took away from an owner are kept as stored, never taken from the device. */
+  keepPermissions: boolean = false,
 ): Promise<Array<{ id: string; status: "applied" | "duplicate" | "rejected"; seq: number }>> {
   for (const op of incoming) {
     if (!op || !op.id || !op.type || !op.createdAt) throw new Error("Opération incomplète.");
@@ -97,7 +100,7 @@ export async function pushOperations(
       );
       for (const row of known.rows) if (row.id) roles.set(row.id, row.role === "owner" ? "owner" : "seller");
     }
-    for (const op of [...incoming].sort(compareOps)) {
+    for (let op of [...incoming].sort(compareOps)) {
       const existing = await client.query<{ seq: string }>("SELECT seq FROM operations WHERE id = $1", [String(op.id)]);
       if (existing.rows[0]) {
         results.push({ id: op.id, status: "duplicate", seq: Number(existing.rows[0].seq) });
@@ -106,6 +109,17 @@ export async function pushOperations(
       if ((policy && !policy(op)) || (!seqs && !acceptsOperation(roles, op))) {
         results.push({ id: op.id, status: "rejected", seq: 0 });
         continue;
+      }
+      if (op.type === "seller.upsert" && keepPermissions && op.payload && typeof op.payload === "object") {
+        const payload = { ...(op.payload as Record<string, unknown>) };
+        const latest = await client.query<{ permissions: unknown }>(
+          "SELECT payload->'permissions' AS permissions FROM operations WHERE type = 'seller.upsert' AND shop_id = $1 AND payload->>'id' = $2 ORDER BY created_at DESC, id DESC LIMIT 1",
+          [shopId, String(payload.id ?? "")],
+        );
+        const kept = normalizePermissions(latest.rows[0]?.permissions);
+        if (kept) payload.permissions = kept;
+        else delete payload.permissions;
+        op = { ...op, payload };
       }
       if (op.type === "seller.upsert") {
         const seller = op.payload as { id: string; role?: unknown };

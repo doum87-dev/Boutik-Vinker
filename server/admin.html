@@ -85,14 +85,55 @@
   @media (min-width: 820px) { nav#menu .phone-only { display:none; } }
   [hidden] { display:none !important; }
   #loginWrap { max-width:420px; margin:12vh auto 0; padding:14px; }
+
+  /* ---- polish ---- */
+  :root { color-scheme: light dark; }
+  body { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  button:hover:not(:disabled), a.btn:hover { border-color: color-mix(in srgb, var(--brand) 50%, var(--line)); }
+  button.primary:hover:not(:disabled), a.btn.primary:hover { filter: brightness(1.06); }
+  .kpi b, td, .pair b, .badge { font-variant-numeric: tabular-nums; }
+  .kpi b { letter-spacing: -.01em; }
+  .stats { gap: 6px 8px; }
+  .pair { display: inline-flex; gap: 6px; align-items: baseline; background: var(--bg); border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; }
+  .pair.last { background: none; border-color: transparent; padding-left: 2px; }
+  td.num, th.num { text-align: right; width: 7rem; }
+  .axis { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: 2px; }
+  .login-head { text-align: center; margin-bottom: 14px; }
+  .login-head .logo { width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 16px; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 800; font-size: 1.6rem; }
+  .keyrow { display: flex; gap: 6px; }
+  .keyrow input { flex: 1; min-width: 0; }
+  button.wide { width: 100%; }
+  nav#menu a:hover:not(.on) { background: var(--bg); }
+  .card h2 + .muted { margin-top: 2px; }
+  @media (max-width: 819px) {
+    #content { padding: 12px 12px 28px; }
+    .kpis { display: flex; overflow-x: auto; scrollbar-width: none; margin-right: -12px; padding-right: 12px; }
+    .kpis::-webkit-scrollbar { display: none; }
+    .kpis .kpi { flex: 0 0 auto; min-width: 112px; }
+    #updated { display: none; }
+    h1 { font-size: 1.15rem; }
+    .filters > * { flex: 1 1 calc(50% - 8px); min-width: 0; }
+    .filters > input[type=search] { flex-basis: 100%; }
+    td.num, th.num { width: 4.5rem; }
+  }
+  .rights { flex: 1 1 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .rights .check { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; padding: 6px 0; color: var(--ink); font-size: .92rem; }
+  .rights .check input { width: 20px; height: 20px; flex: none; margin-top: 2px; accent-color: var(--brand); padding: 0; }
 </style>
 </head>
 <body>
 <div id="loginWrap">
-  <h1 style="margin-bottom:10px">Tour de contrôle</h1>
+  <div class="login-head">
+    <div class="logo" aria-hidden="true">B</div>
+    <h1>Tour de contrôle</h1>
+    <p class="muted">Boutik-Vinker · espace réservé à l'administrateur</p>
+  </div>
   <form id="login" class="card">
-    <label>Clé d'administrateur<input id="key" type="password" autocomplete="current-password" required></label>
-    <p style="margin-top:12px"><button class="primary" type="submit">Se connecter</button></p>
+    <label>Clé d'administrateur
+      <span class="keyrow"><input id="key" type="password" autocomplete="current-password" required autofocus><button type="button" class="small" id="showKey" aria-pressed="false">Afficher</button></span>
+    </label>
+    <p style="margin-top:12px"><button class="primary wide" type="submit">Se connecter</button></p>
     <p id="loginErr" class="msg err" hidden></p>
   </form>
 </div>
@@ -124,10 +165,23 @@
       <div class="card">
         <h2>Activité des 14 derniers jours</h2>
         <svg id="chart" class="chart" role="img" aria-label="Activité par jour"></svg>
+        <div class="axis" id="chartAxis"></div>
+        <p class="muted" id="chartNote" style="margin:2px 0 0"></p>
         <div class="legend"><span><i style="background:var(--brand)"></i>Ventes</span><span><i style="background:var(--line)"></i>Autres opérations</span></div>
       </div>
       <div class="card"><h2>Boutiques</h2><div id="miniShops"></div></div>
       <div class="card"><div class="spread"><h2>Dernières actions</h2><a href="#/journal" class="muted">Tout voir</a></div><div id="miniAudit"></div></div>
+    </section>
+
+    <section id="v-sensitive" hidden>
+      <p class="muted">Ce que les gérants et les vendeurs font de délicat, dans toutes les boutiques : annulations de vente, remises, sorties de stock, dépenses, fonds et prêts. Les plus récents d'abord.</p>
+      <div class="filters">
+        <input id="sSearch" type="search" placeholder="Rechercher (nom, motif…)" aria-label="Rechercher">
+        <select id="sShop" aria-label="Boutique"></select>
+        <select id="sKind" aria-label="Type"><option value="">Tous les types</option><option value="void">Annulations de vente</option><option value="discount">Remises</option><option value="stock">Sorties de stock</option><option value="ledger">Dépenses, fonds, prêts</option></select>
+        <button type="button" id="sExport">Exporter en CSV</button>
+      </div>
+      <div class="card" id="sensitiveList"></div>
     </section>
 
     <section id="v-server" hidden>
@@ -206,8 +260,13 @@
         <div id="notifyInfo"></div>
       </div>
       <div class="card">
+        <h2>Connexions à l'administration</h2>
+        <p class="muted">Les 40 dernières tentatives. Trois échecs de suite depuis une même adresse déclenchent une alerte si un canal est configuré.</p>
+        <div id="loginsList"></div>
+      </div>
+      <div class="card">
         <h2>Accès</h2>
-        <p class="muted">La clé d'administrateur est la ligne ADMIN_KEY de server/.env. Pour la changer, modifiez cette ligne et redémarrez le serveur.</p>
+        <p class="muted">La clé d'administrateur est la ligne ADMIN_KEY de server/.env. Pour la changer, modifiez cette ligne et redémarrez le serveur. La session se ferme toute seule après 30 minutes sans activité.</p>
         <p><button type="button" id="logoutBtn">Se déconnecter</button></p>
       </div>
     </section>
@@ -220,8 +279,10 @@
   var key = "";
   var serverAppUrl = "";
   var serverPublicUrl = "";
+  var catalog = [];
   var VIEWS = [
     { id: "overview", label: "Vue d'ensemble", group: "Monitoring" },
+    { id: "sensitive", label: "Événements sensibles", group: "Monitoring" },
     { id: "server", label: "Serveur", group: "Monitoring" },
     { id: "shops", label: "Boutiques", group: "Gestion" },
     { id: "users", label: "Utilisateurs", group: "Gestion" },
@@ -230,7 +291,7 @@
     { id: "journal", label: "Journal", group: "Gestion" },
     { id: "settings", label: "Réglages", group: "Gestion" }
   ];
-  var state = { view: "overview", data: null, openId: null, detail: null, tab: "users", users: [], devices: [], invites: [], audit: [], health: null, backups: null };
+  var state = { sensitive: [], view: "overview", data: null, openId: null, detail: null, tab: "users", users: [], devices: [], invites: [], audit: [], health: null, backups: null };
   try { key = sessionStorage.getItem("bv-admin-key") || ""; } catch (e) {}
 
   // ---- helpers ----
@@ -242,6 +303,7 @@
         if (!data.ok) throw new Error(data.error || "Erreur.");
         if (typeof data.appUrl === "string") serverAppUrl = data.appUrl;
         if (typeof data.serverUrl === "string") serverPublicUrl = data.serverUrl;
+        if (Array.isArray(data.catalog)) catalog = data.catalog;
         return data;
       });
   }
@@ -251,6 +313,7 @@
     (children || []).forEach(function (c) { if (c) node.appendChild(c); });
     return node;
   }
+  function stat(label, value) { return el("span", { class: "pair" }, [el("span", { text: label }), el("b", { text: String(value) })]); }
   function clear(node) { node.textContent = ""; return node; }
   function note(text, kind) { var m = $("msg"); m.textContent = text || ""; m.className = "msg " + (kind || "err"); m.hidden = !text; }
   function ago(iso, never) {
@@ -296,7 +359,19 @@
     $("result").hidden = false;
     $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
-  $("closeResult").onclick = function () { $("result").hidden = true; };
+  $("showKey").onclick = function () { var shown = $("key").type === "text"; $("key").type = shown ? "password" : "text"; this.textContent = shown ? "Afficher" : "Masquer"; this.setAttribute("aria-pressed", String(!shown)); };
+  // A code shown once to the administrator, to pass on to its owner.
+  function showPin(name, pin) {
+    $("resultTitle").textContent = "Nouveau code de « " + name + " »";
+    $("resultNote").textContent = "Communiquez-le à la personne. Il ne sera plus affiché : elle devra le changer dès sa connexion. L'ancien code ne fonctionne plus.";
+    $("resultLink").textContent = pin;
+    $("wa").href = "https://wa.me/?text=" + encodeURIComponent("Bonjour " + name + ", votre nouveau code Boutik-Vinker est : " + pin + ". Changez-le dès votre connexion.");
+    $("copy").onclick = function () { navigator.clipboard.writeText(pin).then(function () { $("copy").textContent = "Code copié"; }, function () { note("Copie impossible : recopiez le code à la main."); }); };
+    $("copy").textContent = "Copier le code";
+    $("result").hidden = false;
+    $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  $("closeResult").onclick = function () { $("result").hidden = true; $("resultLink").textContent = ""; };
 
   // ---- menu ----
   function renderMenu() {
@@ -322,6 +397,8 @@
   function logout() {
     try { sessionStorage.removeItem("bv-admin-key"); } catch (e) {}
     key = ""; state.data = null; clearTimers();
+    // A code shown once must not stay on screen behind the login form.
+    $("result").hidden = true; $("resultLink").textContent = "";
     $("shell").hidden = true; $("loginWrap").hidden = false;
   }
 
@@ -360,7 +437,7 @@
     renderAuditInto(clear($("miniAudit")), d.audit.slice(0, 5));
   }
   function drawChart(rows) {
-    var svg = $("chart"), ns = "http://www.w3.org/2000/svg", W = 600, H = 150, pad = 18;
+    var svg = $("chart"), ns = "http://www.w3.org/2000/svg", W = 600, H = 150, pad = 4;
     clear(svg); svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("preserveAspectRatio", "none");
     var max = Math.max.apply(null, rows.map(function (r) { return r.ops; }).concat([1]));
     var slot = (W - 8) / rows.length, bw = Math.max(slot * 0.62, 4);
@@ -370,8 +447,10 @@
       var label = r.day.slice(8, 10) + "/" + r.day.slice(5, 7) + " : " + plural(r.sales, "vente", "ventes") + ", " + plural(r.ops - r.sales, "autre opération", "autres opérations");
       rect(x, H - pad - h, bw, h, "var(--line)", label);
       if (r.sales) rect(x, H - pad - hs, bw, hs, "var(--brand)", label);
-      if (i === 0 || i === rows.length - 1 || i === Math.floor(rows.length / 2)) { var tx = document.createElementNS(ns, "text"); tx.setAttribute("x", x + bw / 2); tx.setAttribute("y", H - 3); tx.setAttribute("text-anchor", "middle"); tx.setAttribute("font-size", "11"); tx.setAttribute("fill", "var(--muted)"); tx.textContent = r.day.slice(8, 10) + "/" + r.day.slice(5, 7); svg.appendChild(tx); }
     });
+    var axis = clear($("chartAxis")), totalSales = rows.reduce(function (n, r) { return n + r.sales; }, 0);
+    [rows[0], rows[Math.floor(rows.length / 2)], rows[rows.length - 1]].forEach(function (r) { if (r) axis.appendChild(el("span", { text: r.day.slice(8, 10) + "/" + r.day.slice(5, 7) })); });
+    $("chartNote").textContent = totalSales ? plural(totalSales, "vente", "ventes") + " sur la période. Survolez une barre pour le détail." : "Aucune vente sur la période.";
   }
   function renderAuditInto(box, list) {
     if (!list.length) box.appendChild(el("p", { class: "muted", text: "Aucune action pour l'instant." }));
@@ -402,8 +481,8 @@
       box.appendChild(el("div", { class: "kpi " + k[2] }, [el("b", { text: String(k[1]) }), el("span", { text: k[0] })]));
     });
     var tr = clear($("traffic")), t = h.traffic, tbl = el("table");
-    tbl.appendChild(el("tr", {}, [el("th", { text: "Adresse" }), el("th", { text: "Requêtes" })]));
-    Object.keys(t.requests).sort().forEach(function (p) { tbl.appendChild(el("tr", {}, [el("td", { text: p }), el("td", { text: String(t.requests[p]) })])); });
+    tbl.appendChild(el("tr", {}, [el("th", { text: "Adresse" }), el("th", { class: "num", text: "Requêtes" })]));
+    Object.keys(t.requests).sort().forEach(function (p) { tbl.appendChild(el("tr", {}, [el("td", { text: p }), el("td", { class: "num", text: String(t.requests[p]) })])); });
     tr.appendChild(tbl);
     tr.appendChild(el("p", { class: "muted", text: "Réussies " + t.classes.ok + " · refusées " + t.classes.client + " (dont " + t.throttled + " bloquées pour trop d'essais) · erreurs serveur " + t.classes.server + ". Compteurs remis à zéro au redémarrage." }));
     var db = clear($("dbInfo"));
@@ -411,8 +490,7 @@
     db.appendChild(el("p", { class: "muted", text: "Connexions : " + h.database.pool.total + " ouvertes, " + h.database.pool.idle + " libres, " + h.database.pool.waiting + " en attente." }));
     var r = h.database.rows;
     db.appendChild(el("div", { class: "stats" }, [
-      el("span", { text: "Boutiques " }), el("b", { text: String(r.shops) }), el("span", { text: "Appareils " }), el("b", { text: String(r.devices) }),
-      el("span", { text: "Invitations " }), el("b", { text: String(r.invites) }), el("span", { text: "Opérations " }), el("b", { text: String(r.operations) }), el("span", { text: "Actions admin " }), el("b", { text: String(r.audit) })
+      stat("Boutiques", r.shops), stat("Appareils", r.devices), stat("Invitations", r.invites), stat("Opérations", r.operations), stat("Actions admin", r.audit)
     ]));
     var er = clear($("srvErrors"));
     if (!t.errors.length) er.appendChild(el("p", { class: "muted", text: "Aucune erreur depuis le démarrage." }));
@@ -431,10 +509,10 @@
       var card = el("div", { class: "card", id: "shop-" + s.id }, [
         el("div", { class: "spread" }, [el("h2", {}, [el("span", { class: "dot " + st.dot }), el("span", { text: s.name })]), el("span", { class: "row" }, [el("span", { class: "badge " + st.cls, text: st.text }), manage])]),
         el("div", { class: "stats" }, [
-          el("span", { text: "Gérants " }), el("b", { text: String(s.ownerAccounts) }), el("span", { text: "Vendeurs " }), el("b", { text: String(s.sellerAccounts) }),
-          el("span", { text: "Appareils " }), el("b", { text: s.online + "/" + (s.ownerDevices + s.tillDevices) + " en ligne" }),
-          el("span", { text: "Ventes 24 h " }), el("b", { text: String(s.salesDay) }), el("span", { text: "7 j " }), el("b", { text: String(s.salesWeek) }),
-          el("span", { text: "Dernière activité : " + ago(s.lastActivity, "aucune") })
+          stat("Gérants", s.ownerAccounts), stat("Vendeurs", s.sellerAccounts),
+          stat("Appareils", s.online + "/" + (s.ownerDevices + s.tillDevices) + " en ligne"),
+          stat("Ventes 24 h", s.salesDay), stat("7 j", s.salesWeek),
+          el("span", { class: "pair last", text: "Dernière activité : " + ago(s.lastActivity, "aucune") })
         ])
       ]);
       if (state.openId === s.id) card.appendChild(detailView(s));
@@ -507,10 +585,39 @@
       if (u.active && !confirm("Désactiver « " + u.name + " » ? Cette personne ne pourra plus se connecter à la caisse.")) return;
       guard(api({ action: "setSeller", shopId: shopId, sellerId: u.id, active: !u.active }).then(function () { note("« " + u.name + " » " + (u.active ? "désactivé" : "réactivé") + ".", "ok"); return after(); }), toggle);
     };
+    var perms = u.permissions || {}, removed = Object.keys(perms).filter(function (k) { return perms[k] === false; });
+    var reset = el("button", { type: "button", class: "small", text: "Nouveau code" });
+    reset.onclick = function () {
+      if (!confirm("Générer un nouveau code pour « " + u.name + " » ? L'ancien code ne fonctionnera plus.")) return;
+      guard(api({ action: "resetPin", shopId: shopId, sellerId: u.id }).then(function (r) { showPin(r.name, r.pin); }), reset);
+    };
+    var rights = u.role === "owner" ? el("button", { type: "button", class: "small", text: "Droits" }) : null;
+    var panel = el("div", { class: "rights", hidden: true });
+    if (rights) rights.onclick = function () { panel.hidden = !panel.hidden; if (!panel.hidden && !panel.firstChild) buildRights(panel, u, shopId, after); };
     return el("div", { class: "item" }, [
-      el("span", {}, [el("b", { text: u.name }), shopName ? el("span", { class: "muted", text: " · " + shopName }) : null, el("br"), el("span", { class: "badge " + (u.active ? "ok" : "off"), text: u.active ? "Actif" : "Inactif" })]),
-      el("span", { class: "row" }, [role, toggle])
+      el("span", {}, [el("b", { text: u.name }), shopName ? el("span", { class: "muted", text: " · " + shopName }) : null, el("br"), el("span", { class: "badge " + (u.active ? "ok" : "off"), text: u.active ? "Actif" : "Inactif" }), u.role === "owner" ? el("span", { class: "badge " + (removed.length ? "warn" : ""), style: "margin-left:6px", text: removed.length ? "Restreint · " + removed.length + " droit" + (removed.length > 1 ? "s" : "") + " retiré" + (removed.length > 1 ? "s" : "") : "Accès complet" }) : null]),
+      el("span", { class: "row" }, [rights, reset, role, toggle]),
+      panel
     ]);
+  }
+  /** What this owner may do: untick to take a right away. Saved as the list of rights taken away. */
+  function buildRights(panel, u, shopId, after) {
+    var perms = u.permissions || {}, boxes = {};
+    panel.appendChild(el("p", { class: "muted", text: "Décochez ce que « " + u.name + " » ne doit plus pouvoir faire. Le changement arrive sur ses appareils à la prochaine synchronisation." }));
+    var lastGroup = "";
+    catalog.forEach(function (c) {
+      if (c.group && c.group !== lastGroup) { lastGroup = c.group; panel.appendChild(el("h3", { text: c.group })); }
+      var box = el("input", { type: "checkbox", checked: perms[c.id] !== false });
+      boxes[c.id] = box;
+      panel.appendChild(el("label", { class: "check" }, [box, el("span", {}, [el("b", { text: c.label }), el("br"), el("small", { class: "muted", text: c.help })])]));
+    });
+    var save = el("button", { type: "button", class: "primary small", text: "Enregistrer les droits" });
+    save.onclick = function () {
+      var out = {};
+      catalog.forEach(function (c) { if (!boxes[c.id].checked) out[c.id] = false; });
+      guard(api({ action: "setSeller", shopId: shopId, sellerId: u.id, permissions: out }).then(function (r) { note(r.changed ? "Droits de « " + u.name + " » enregistrés." : "Aucun changement.", "ok"); return after(); }), save);
+    };
+    panel.appendChild(el("p", {}, [save]));
   }
   function deviceRow(dev, shopId, shopName, after) {
     var status = dev.revoked ? "retiré" : isOnline(dev.lastSeen) ? "en ligne" : "vu " + ago(dev.lastSeen, "jamais");
@@ -600,8 +707,55 @@
     return Promise.all([api({ action: "getPublic" }), api({ action: "notifyStatus" })]).then(function (r) {
       $("pubApp").value = r[0].public.appUrl || ""; $("pubServer").value = r[0].public.serverUrl || "";
       renderNotify(r[1].notify);
+      return api({ action: "logins" }).then(function (l) { renderLogins(l.logins); });
     });
   }
+  function renderLogins(list) {
+    var box = clear($("loginsList"));
+    if (!list.length) box.appendChild(el("p", { class: "muted", text: "Aucune connexion enregistrée pour l'instant." }));
+    list.forEach(function (l) {
+      box.appendChild(el("div", { class: "item" }, [
+        el("span", {}, [el("span", { class: "dot " + (l.ok ? "on" : "off") }), el("b", { text: l.ok ? "Connexion" : "Échec" }), el("span", { class: "muted", text: " · " + l.ip })]),
+        el("span", { class: "muted", text: when(l.at) })
+      ]));
+    });
+  }
+  // ---- monitoring: sensitive events ----
+  var KIND_LABEL = { void: "Annulation", discount: "Remise", stock: "Sortie de stock", ledger: "Dépenses et fonds" };
+  var KIND_CLASS = { void: "off", discount: "warn", stock: "warn", ledger: "" };
+  function filteredSensitive() {
+    var q = $("sSearch").value.trim().toLowerCase(), shop = $("sShop").value, kind = $("sKind").value;
+    return (state.sensitive || []).filter(function (e) {
+      return (!shop || e.shopId === shop) && (!kind || e.kind === kind) && (!q || (e.who + " " + e.summary + " " + e.shopName).toLowerCase().indexOf(q) >= 0);
+    });
+  }
+  function renderSensitive() {
+    fillShopSelect($("sShop"), true);
+    var rows = filteredSensitive(), box = clear($("sensitiveList"));
+    box.appendChild(el("p", { class: "muted", text: plural(rows.length, "événement", "événements") }));
+    if (!rows.length) box.appendChild(el("p", { class: "empty", text: "Rien à signaler." }));
+    rows.slice(0, 200).forEach(function (e) {
+      box.appendChild(el("div", { class: "item" }, [
+        el("span", {}, [
+          el("span", { class: "badge " + KIND_CLASS[e.kind], text: KIND_LABEL[e.kind] }), el("span", { text: " " }),
+          el("b", { text: e.who || "—" }), el("span", { class: "muted", text: " · " + e.shopName }), el("br"),
+          el("span", { class: "muted", text: e.summary })
+        ]),
+        el("span", { style: "text-align:right" }, [e.amount !== null ? el("b", { text: e.amount.toLocaleString("fr-FR") + " F" }) : null, e.amount !== null ? el("br") : null, el("span", { class: "muted", text: when(e.at) })])
+      ]));
+    });
+  }
+  function loadSensitive() { return api({ action: "sensitive" }).then(function (d) { state.sensitive = d.events; renderSensitive(); }); }
+  function csvCell(v) { var t = String(v === null || v === undefined ? "" : v); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; }
+  $("sExport").onclick = function () {
+    var lines = [["Date", "Boutique", "Type", "Personne", "Détail", "Montant (F)"].map(csvCell).join(";")];
+    filteredSensitive().forEach(function (e) { lines.push([e.at, e.shopName, KIND_LABEL[e.kind], e.who, e.summary, e.amount].map(csvCell).join(";")); });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    a.download = "evenements-sensibles-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  ["sSearch", "sShop", "sKind"].forEach(function (id) { $(id).addEventListener("input", renderSensitive); });
 
   // ---- loading, routing, refresh ----
   var timer = null;
@@ -624,6 +778,7 @@
       if (v === "devices") return loadDevices();
       if (v === "invites") return loadInvites();
       if (v === "journal") return loadJournal();
+      if (v === "sensitive") return loadSensitive();
       if (v === "settings") return loadSettings();
     });
   }
@@ -648,15 +803,26 @@
 
   function enter() {
     $("loginWrap").hidden = true; $("shell").hidden = false;
+    lastActive = Date.now();
     route();
   }
+  // The session closes after 30 minutes without a click, a key or a touch.
+  var IDLE_MS = 30 * 60000, lastActive = Date.now();
+  ["pointerdown", "keydown", "touchstart"].forEach(function (name) { document.addEventListener(name, function () { lastActive = Date.now(); }, { passive: true }); });
+  setInterval(function () {
+    if (key && !$("shell").hidden && Date.now() - lastActive > IDLE_MS) {
+      logout();
+      $("loginErr").textContent = "Session fermée après 30 minutes d'inactivité. Reconnectez-vous.";
+      $("loginErr").hidden = false;
+    }
+  }, 30000);
 
   // ---- events ----
   $("login").addEventListener("submit", function (event) {
     event.preventDefault();
     key = $("key").value;
     $("loginErr").hidden = true;
-    api({ action: "overview" }).then(function () {
+    api({ action: "login" }).then(function () {
       try { sessionStorage.setItem("bv-admin-key", key); } catch (e) {}
       $("key").value = "";
       enter();

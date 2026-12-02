@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import { createId } from "../domain/id";
 import type { Seller } from "../domain/types";
 import { isWeakPin, PIN_LENGTH, pinLengthOf } from "../domain/pin";
@@ -34,6 +36,7 @@ export function SellersPage() {
   const canInvite = isConnected() && getDeviceRole() === "owner";
   const oldCodes = sellers.filter((item) => item.active && pinLengthOf(item) !== PIN_LENGTH);
   if (seller.role !== "owner") return <p>Réservé au gérant.</p>;
+  if (!can(seller, "sellers")) return <p>{FORBIDDEN_TEXT}</p>;
 
   async function add(event: React.FormEvent) {
     event.preventDefault();

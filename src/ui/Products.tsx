@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CATEGORIES, type Product, type ProductInput, type ProductUnit } from "../domain/types";
 import { abidjanDateISO } from "../domain/dates";
@@ -47,6 +49,7 @@ export function ProductsPage() {
   const [pageSize, setPageSize] = useState(24);
   const [page, setPage] = useState(0);
   const owner = seller.role === "owner";
+  const canEdit = can(seller, "products");
 
   const categories = useMemo(() => ["Tous", ...new Set(products.map((product) => product.category))], [products]);
   const overview = useMemo(() => catalogOverview(products, sales), [products, sales]);
@@ -95,7 +98,7 @@ export function ProductsPage() {
         <div className="actions">
           <button type="button" className="ghost summary-toggle" onClick={toggleSummary} aria-expanded={showSummary} aria-controls="produits-resume">{showSummary ? "Masquer le résumé" : "Afficher le résumé"}</button>
           <ExcelButton rows={() => productRows(visible, owner)} sheet="Produits" file="produits" disabled={visible.length === 0} title="Exporte les produits affichés (selon les filtres) au format Excel" />
-          {owner && (<>
+          {canEdit && (<>
             <Link className="ghost" to="/produits/import" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Importer</Link>
             <Link className="primary" to="/produits/nouveau" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Nouveau produit</Link>
           </>)}
@@ -184,7 +187,7 @@ export function ProductsPage() {
           const fill = Math.min(100, Math.round((Math.max(product.stockBase, 0) / Math.max(product.lowStockThreshold * 3, 1)) * 100));
           return (
             <article key={product.id} className="product-card">
-              <h3>{owner ? <Link to={`/produits/${product.id}`}>{product.name}</Link> : product.name}</h3>
+              <h3>{canEdit ? <Link to={`/produits/${product.id}`}>{product.name}</Link> : product.name}</h3>
               <div className="price">{formatFcfa(basePrice(product))}</div>
               <p className="meta">
                 {product.category} · {formatQtyUnit(product.stockBase, product.baseUnitName)}{" "}
@@ -223,6 +226,7 @@ export function ProductFormPage() {
   const navigate = useNavigate();
   const existing = products?.find((product) => product.id === params.id);
   if (seller.role !== "owner") return <p>Réservé au gérant.</p>;
+  if (!can(seller, "products")) return <p>{FORBIDDEN_TEXT}</p>;
   if (products === undefined) return <p>Chargement…</p>;
   if (params.id && !existing) return <p>Produit introuvable. <Link to="/produits">Retour</Link></p>;
   return <ProductForm key={existing?.id ?? "new"} initialBarcode={search.get("code") ?? ""} existing={existing} products={products} onDone={() => navigate("/produits")} />;

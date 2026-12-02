@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { OfflineStatus } from "./OfflineStatus";
+import { can } from "../domain/permissions";
 import { useSession } from "./session";
 
 export function MorePage() {
@@ -9,12 +10,12 @@ export function MorePage() {
     { to: "/ventes", title: "Historique des ventes" },
     owner ? { to: "/credit", title: "Crédit client" } : null,
     !owner ? { to: "/credit", title: "Crédit client" } : null,
-    owner ? { to: "/vendeurs", title: "Vendeurs" } : null,
-    owner ? { to: "/reglages", title: "Réglages" } : null,
-    owner ? { to: "/stock", title: "Stock" } : null,
-    owner ? { to: "/depenses", title: "Dépenses et fonds" } : null,
-    owner ? { to: "/rapports", title: "Rapports" } : null,
-    owner ? { to: "/pointage", title: "Pointage de fin de journée" } : null,
+    owner && can(seller, "sellers") ? { to: "/vendeurs", title: "Vendeurs" } : null,
+    owner && can(seller, "settings") ? { to: "/reglages", title: "Réglages" } : null,
+    owner && can(seller, "stock") ? { to: "/stock", title: "Stock" } : null,
+    owner && can(seller, "expenses") ? { to: "/depenses", title: "Dépenses et fonds" } : null,
+    owner && can(seller, "reports") ? { to: "/rapports", title: "Rapports" } : null,
+    owner && can(seller, "reports") ? { to: "/pointage", title: "Pointage de fin de journée" } : null,
   ].filter((item): item is { to: string; title: string } => Boolean(item));
 
   return (

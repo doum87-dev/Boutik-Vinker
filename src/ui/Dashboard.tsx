@@ -8,7 +8,7 @@ import { formatFcfa } from "../domain/money";
 import { formatQtyUnit } from "../domain/units";
 import { paymentLabel, type PaymentMethod, type Sale } from "../domain/types";
 import { useAllSales, useEntries, useLedger, useLots, useProducts, useSellers } from "./hooks";
-import { useManagerRights } from "./permissions";
+import { useCan, useManagerRights } from "./permissions";
 import { TicketCard } from "./TicketCard";
 import { VoidSaleDialog } from "./VoidSale";
 import { Receipt, type ReceiptData } from "./Receipt";
@@ -28,7 +28,10 @@ export function DashboardPage() {
   const missingCosts = (useEntries() ?? []).filter((entry) => entry.costMissing).length;
   // Every sale, cancelled ones included: summarize leaves them out of the figures and counts them apart.
   const sales = useAllSales() ?? [];
-  const canVoid = useManagerRights();
+  const managerRights = useManagerRights();
+  const voidRight = useCan("voidSale");
+  const canVoid = managerRights && voidRight;
+  const canExpenses = useCan("expenses");
   const [voiding, setVoiding] = useState<Sale | null>(null);
   const ledger = useLedger();
   const lots = useLots() ?? [];
@@ -43,12 +46,12 @@ export function DashboardPage() {
         products,
         lots,
         sellers,
-        ledger: owner ? ledger : undefined,
+        ledger: owner && canExpenses ? ledger : undefined,
         period,
         expiryAlertDays: settings?.expiryAlertDays ?? 7,
         sellerId: owner ? sellerFilter || null : seller.id,
       }),
-    [sales, products, lots, sellers, ledger, period, settings?.expiryAlertDays, owner, sellerFilter, seller.id],
+    [sales, products, lots, sellers, ledger, canExpenses, period, settings?.expiryAlertDays, owner, sellerFilter, seller.id],
   );
   const recent = sales
     .filter((sale) => (owner && !sellerFilter ? true : sale.sellerId === (sellerFilter || seller.id)))
@@ -109,7 +112,7 @@ export function DashboardPage() {
         <div className="kpi"><span>Tickets</span><strong>{summary.saleCount}</strong><small>{summary.previous.saleCount} {previousLabel(period)}</small></div>
         <div className="kpi"><span>Panier moyen</span><strong>{formatFcfa(summary.averageBasket)}</strong><small>par ticket</small></div>
       </div>
-      {owner && !sellerFilter && (
+      {owner && canExpenses && !sellerFilter && (
         <div className="kpi-row" aria-label="Dépenses et bénéfice net" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
           <Link to="/depenses" className="kpi"><span>Dépenses</span><strong>{formatFcfa(summary.expenses.total)}</strong><small>{summary.expenses.byCategory[0]?.category ?? "Enregistrer une dépense"}</small></Link>
           <section className="kpi" aria-label="Bénéfice net"><span>Bénéfice net</span><strong>{formatFcfa(summary.netProfit)}</strong><Delta now={summary.netProfit} before={summary.previousNetProfit} period={period} /></section>

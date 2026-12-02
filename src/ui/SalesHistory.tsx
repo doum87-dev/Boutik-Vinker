@@ -5,7 +5,7 @@ import { formatFcfa } from "../domain/money";
 import type { Sale } from "../domain/types";
 import { useAllSales } from "./hooks";
 import { usePaging } from "./Pager";
-import { useManagerRights } from "./permissions";
+import { useCan, useManagerRights } from "./permissions";
 import { Receipt } from "./Receipt";
 import { useSession } from "./session";
 import { TicketCard } from "./TicketCard";
@@ -14,7 +14,9 @@ import { VoidSaleDialog } from "./VoidSale";
 /** Every ticket of a day, cancelled ones included. The owner can cancel any sale here, not just the latest. */
 export function SalesHistoryPage() {
   const { seller, settings } = useSession();
-  const canVoid = useManagerRights();
+  const managerRights = useManagerRights();
+  const voidRight = useCan("voidSale");
+  const canVoid = managerRights && voidRight;
   const all = useAllSales() ?? [];
   const [date, setDate] = useState(abidjanDateISO());
   const [receipt, setReceipt] = useState<Sale | null>(null);

@@ -38,6 +38,29 @@ describe("dépenses, fonds et prêts", () => {
     expect(await db.operations.count()).toBe(before);
   });
 
+  test("un gérant à qui l'administrateur a retiré les dépenses ne peut plus en saisir ni en annuler", async () => {
+    await saveLedgerEntry(line("d0", 5));
+    await commitOperations([op("seller.upsert", { ...owner, permissions: { expenses: false }, updatedAt: at(1) }, at(1), "so2")]);
+    await expect(saveLedgerEntry(line("d1", 10))).rejects.toThrow(/administrateur/);
+    await expect(saveLedgerVoid(cancel("v1", "d0", 20))).rejects.toThrow(/administrateur/);
+    expect(await db.ledger.count()).toBe(1);
+  });
+
+  test("les droits fins : on peut ajouter sans pouvoir annuler, et chaque type a le sien", async () => {
+    const restrict = (permissions: object, seconds: number) => commitOperations([op("seller.upsert", { ...owner, permissions, updatedAt: at(seconds) }, at(seconds), `so${seconds}`)]);
+    await restrict({ fundsAdd: false, loansAdd: false, expenseVoid: false }, 1);
+    await saveLedgerEntry(line("d1", 10)); // dépense : permise
+    await expect(saveLedgerEntry(line("c1", 11, { kind: "capital", category: "" }))).rejects.toThrow(/administrateur/);
+    await expect(saveLedgerEntry(line("l1", 12, { kind: "loan", category: "", party: "Moussa" }))).rejects.toThrow(/administrateur/);
+    await expect(saveLedgerVoid(cancel("v1", "d1", 20))).rejects.toThrow(/administrateur/); // annuler une dépense : retiré
+    await restrict({ loanPay: false, loansVoid: false }, 2);
+    await saveLedgerEntry(line("l2", 30, { kind: "loan", category: "", party: "Moussa", amount: 50000 }));
+    await expect(saveLedgerEntry(line("p1", 31, { kind: "loan_payment", category: "", loanId: "l2", amount: 1000 }))).rejects.toThrow(/administrateur/);
+    await expect(saveLedgerVoid(cancel("v2", "l2", 32))).rejects.toThrow(/administrateur/);
+    await saveLedgerVoid(cancel("v3", "d1", 33)); // annuler une dépense : de nouveau permis
+    await expectSameAsReplay();
+  });
+
   test("refuse un montant nul, une catégorie inconnue et un prêt sans prêteur", async () => {
     await expect(saveLedgerEntry(line("d1", 10, { amount: 0 }))).rejects.toThrow(/montant/);
     await expect(saveLedgerEntry(line("d2", 11, { category: "Cadeaux" }))).rejects.toThrow(/catégorie/);

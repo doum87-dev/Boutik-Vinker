@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { existsSync, readFileSync } from "node:fs";
 import pg from "pg";
 import { authenticate, canPush, createInvite, type Device, enrollDevice, ensureAuthSchema, FailureLimiter, listDevices, revokeDevice } from "./auth.ts";
-import { adminAction, checkAdminKey } from "./admin.ts";
+import { adminAction, checkAdminKey, recentAdminFailures, recordAdminLogin } from "./admin.ts";
+import { configuredChannels, sendAll } from "./notify.ts";
 import { overview } from "./admin.ts";
 import { startAlertScheduler } from "./alertsJob.ts";
 import { startBackupScheduler } from "./backupJob.ts";
@@ -121,9 +122,15 @@ const server = createServer(async (req, res) => {
       if (adminByIp.blocked(ip)) return send(res, 429, { ok: false, error: "Trop d'essais. Réessayez dans quelques minutes." });
       if (!checkAdminKey(ADMIN_KEY, body.adminKey)) {
         adminByIp.fail(ip);
+        // Kept in the login journal; the third failure from one address in ten minutes raises an alert.
+        void recordAdminLogin(pool, ip, false)
+          .then(() => recentAdminFailures(pool, ip))
+          .then((failures) => (failures === 3 ? sendAll(configuredChannels(), `Boutik-Vinker : 3 tentatives de connexion à l'administration avec une mauvaise clé depuis ${ip}.`) : null))
+          .catch(() => {});
         return send(res, 401, { ok: false, error: "Clé d'administrateur incorrecte." });
       }
       try {
+        if (body.action === "login") await recordAdminLogin(pool, ip, true);
         return send(res, 200, { ok: true, ...publicUrls(), ...(await adminAction(pool, body)) });
       } catch (error) {
         // A refused request is the caller's mistake (400); anything else falls through to the 500 handler.
@@ -152,7 +159,7 @@ const server = createServer(async (req, res) => {
     if (path === "/sync") {
       if (body.action === "push") {
         const operations = Array.isArray(body.operations) ? body.operations : [];
-        const results = await pushOperations(pool, operations, undefined, (op) => canPush(device.role, op.type, op.payload), device.shopId);
+        const results = await pushOperations(pool, operations, undefined, (op) => canPush(device.role, op.type, op.payload), device.shopId, true);
         return send(res, 200, { ok: true, results, role: device.role });
       }
       if (body.action === "pull") {

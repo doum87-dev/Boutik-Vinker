@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
+import { can } from "../domain/permissions";
 import { useSession } from "./session";
 import { useSync } from "./sync-context";
 import { BackupBanner } from "./BackupBanner";
@@ -14,7 +15,7 @@ export function Layout() {
     { to: "/", label: "Accueil", icon: "home" as const, end: true },
     { to: "/vente", label: "Vente", icon: "sale" as const, end: false },
     { to: "/produits", label: "Produits", icon: "box" as const, end: false },
-    ...(owner ? [{ to: "/stock", label: "Stock", icon: "stock" as const, end: false }] : []),
+    ...(owner && can(seller, "stock") ? [{ to: "/stock", label: "Stock", icon: "stock" as const, end: false }] : []),
     { to: "/plus", label: "Plus", icon: "more" as const, end: false },
   ];
 

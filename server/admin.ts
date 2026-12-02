@@ -1,8 +1,12 @@
+import { randomInt } from "node:crypto";
 import { AdminError } from "./errors.ts";
+import { hashPin, isWeakPin, PIN_LENGTH } from "../src/domain/pin.ts";
+import { sensitiveEvents } from "./sensitive.ts";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import type pg from "pg";
 import { createInvite, listDevices, revokeDevice } from "./auth.ts";
+import { normalizePermissions, OWNER_PERMISSIONS, permissionLabel, PERMISSION_IDS, type PermissionMap } from "../src/domain/permissions.ts";
 import { pushOperations } from "./journal.ts";
 import { backupDir, backupAlerts, listBackups, hoursSince } from "./backup.ts";
 import { alertRuntime, trackedAlerts } from "./alertsJob.ts";
@@ -93,6 +97,8 @@ interface SellerRow {
   name: string;
   role: "owner" | "seller";
   active: boolean;
+  /** Rights taken away from an owner (a right not listed is granted). */
+  permissions: PermissionMap;
   updatedAt: string;
   payload: Record<string, unknown>;
 }
@@ -111,6 +117,7 @@ async function latestSellers(pool: pg.Pool, shopId: string | null): Promise<Sell
     name: String(row.payload.name ?? ""),
     role: row.payload.role === "owner" ? "owner" : "seller",
     active: row.payload.active !== false,
+    permissions: normalizePermissions(row.payload.permissions) ?? {},
     updatedAt: String(row.payload.updatedAt ?? ""),
     payload: row.payload,
   }));
@@ -221,8 +228,52 @@ async function health(pool: pg.Pool): Promise<Record<string, unknown>> {
   };
 }
 
+/** A fresh six-digit code that is not a trivial one (123456, 000000…). */
+export function generateResetPin(): string {
+  for (;;) {
+    const pin = String(randomInt(0, 10 ** PIN_LENGTH)).padStart(PIN_LENGTH, "0");
+    if (!isWeakPin(pin)) return pin;
+  }
+}
+
+export async function recordAdminLogin(pool: pg.Pool, ip: string, ok: boolean): Promise<void> {
+  await pool.query("INSERT INTO admin_logins (ip, ok) VALUES ($1, $2)", [ip.slice(0, 64), ok]);
+}
+
+/** Failed attempts from this address in the last ten minutes, this one included. */
+export async function recentAdminFailures(pool: pg.Pool, ip: string): Promise<number> {
+  const row = await pool.query<{ n: string }>("SELECT count(*) AS n FROM admin_logins WHERE ip = $1 AND NOT ok AND at > now() - interval '10 minutes'", [ip.slice(0, 64)]);
+  return Number(row.rows[0]?.n ?? 0);
+}
+
 export async function adminAction(pool: pg.Pool, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   switch (body.action) {
+    case "login":
+      return {};
+
+    case "logins": {
+      const rows = await pool.query<{ at: Date; ip: string; ok: boolean }>("SELECT at, ip, ok FROM admin_logins ORDER BY id DESC LIMIT 40");
+      return { logins: rows.rows.map((row) => ({ at: row.at.toISOString(), ip: row.ip, ok: row.ok })) };
+    }
+
+    case "sensitive":
+      return { events: await sensitiveEvents(pool, typeof body.shopId === "string" && body.shopId ? body.shopId : null) };
+
+    case "resetPin": {
+      const shop = await shopRow(pool, body.shopId);
+      const target = (await latestSellers(pool, shop.id)).find((seller) => seller.id === body.sellerId);
+      if (!target) throw new AdminError("Utilisateur inconnu.");
+      const pin = generateResetPin();
+      // Later than anything the person's devices wrote, so this version is the one the app keeps.
+      const now = new Date(Math.max(Date.now(), Date.parse(target.updatedAt) + 1 || 0)).toISOString();
+      const next = { ...target.payload, pin: await hashPin(pin), pinLength: PIN_LENGTH, updatedAt: now };
+      const [result] = await pushOperations(pool, [{ id: randomUUID(), type: "seller.upsert", payload: next, createdAt: now, deviceId: "admin" }], undefined, undefined, shop.id);
+      if (result?.status !== "applied") throw new AdminError("Le serveur a refusé ce changement.");
+      // The code itself is shown once, to the administrator; only the fact is kept.
+      await audit(pool, "Code réinitialisé", shop, target.name);
+      return { name: target.name, pin };
+    }
+
     case "list":
     case "overview":
       return await overview(pool);
@@ -241,11 +292,12 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
       );
       const state = await pool.query<{ suspended_at: Date | null }>("SELECT suspended_at FROM shops WHERE id = $1", [shop.id]);
       const users = (await latestSellers(pool, shop.id))
-        .map((seller) => ({ id: seller.id, name: seller.name, role: seller.role, active: seller.active, updatedAt: seller.updatedAt }))
+        .map((seller) => ({ id: seller.id, name: seller.name, role: seller.role, active: seller.active, permissions: seller.permissions, updatedAt: seller.updatedAt }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return {
         shop: { ...shop, suspended: Boolean(state.rows[0]?.suspended_at) },
         users,
+        catalog: OWNER_PERMISSIONS,
         devices: await listDevices(pool, shop.id),
         invites: invites.rows.map((row) => ({ id: row.code_hash, role: row.role, expiresAt: row.expires_at.toISOString(), createdBy: row.created_by ?? "" })),
         audit: await recentAudit(pool, shop.id, 30),
@@ -288,17 +340,33 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
       if (!target) throw new AdminError("Utilisateur inconnu.");
       const role = body.role === undefined ? target.role : body.role === "owner" ? "owner" : "seller";
       const active = body.active === undefined ? target.active : Boolean(body.active);
+      let permissions = target.permissions;
+      if (body.permissions !== undefined) {
+        if (!body.permissions || typeof body.permissions !== "object" || Array.isArray(body.permissions)) throw new AdminError("Droits invalides.");
+        // The form sends what is allowed: a known right set to false is taken away, anything else is granted.
+        permissions = normalizePermissions(body.permissions) ?? {};
+        if (Object.keys(body.permissions as object).some((key) => !PERMISSION_IDS.includes(key))) throw new AdminError("Droit inconnu.");
+      }
+      const permsBefore = Object.keys(target.permissions).sort().join(",");
+      const permsAfter = Object.keys(permissions).sort().join(",");
       const wasActiveOwner = target.role === "owner" && target.active;
       const stillActiveOwner = role === "owner" && active;
       const otherOwners = sellers.filter((seller) => seller.id !== target.id && seller.role === "owner" && seller.active).length;
       if (wasActiveOwner && !stillActiveOwner && otherOwners === 0) throw new AdminError("Gardez au moins un gérant actif dans la boutique.");
-      if (role === target.role && active === target.active) return { changed: false };
-      const now = new Date().toISOString();
+      if (role === target.role && active === target.active && permsBefore === permsAfter) return { changed: false };
+      // Later than anything the seller's devices wrote, so that this version is the one the app keeps.
+      const now = new Date(Math.max(Date.now(), Date.parse(target.updatedAt) + 1 || 0)).toISOString();
       // The whole seller is rewritten (PIN hash included): the app replays the journal and keeps the last version.
-      const next = { ...target.payload, role, active, updatedAt: now };
+      const { permissions: _old, ...rest } = target.payload;
+      const next = { ...rest, role, active, ...(Object.keys(permissions).length ? { permissions } : {}), updatedAt: now };
       const [result] = await pushOperations(pool, [{ id: randomUUID(), type: "seller.upsert", payload: next, createdAt: now, deviceId: "admin" }], undefined, undefined, shop.id);
       if (result?.status !== "applied") throw new AdminError("Le serveur a refusé ce changement.");
-      const what = role !== target.role ? `${target.name} : ${role === "owner" ? "devient gérant" : "devient vendeur"}` : `${target.name} : ${active ? "réactivé" : "désactivé"}`;
+      const what =
+        role !== target.role
+          ? `${target.name} : ${role === "owner" ? "devient gérant" : "devient vendeur"}`
+          : active !== target.active
+            ? `${target.name} : ${active ? "réactivé" : "désactivé"}`
+            : `${target.name} : ${Object.keys(permissions).length ? "droits retirés : " + Object.keys(permissions).map(permissionLabel).join(", ") : "tous les droits rendus"}`;
       await audit(pool, "Droits modifiés", shop, what);
       return { changed: true };
     }
@@ -343,9 +411,9 @@ export async function adminAction(pool: pg.Pool, body: Record<string, unknown>):
     case "users": {
       const names = new Map((await pool.query<{ id: string; name: string }>("SELECT id, name FROM shops")).rows.map((row) => [row.id, row.name]));
       const users = (await latestSellers(pool, null))
-        .map((seller) => ({ shopId: seller.shopId, shopName: names.get(seller.shopId) ?? "", id: seller.id, name: seller.name, role: seller.role, active: seller.active }))
+        .map((seller) => ({ shopId: seller.shopId, shopName: names.get(seller.shopId) ?? "", id: seller.id, name: seller.name, role: seller.role, active: seller.active, permissions: seller.permissions }))
         .sort((a, b) => a.shopName.localeCompare(b.shopName) || a.name.localeCompare(b.name));
-      return { users };
+      return { users, catalog: OWNER_PERMISSIONS };
     }
 
     case "devicesAll": {

@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   shop_name text,
   detail    text
 );
+CREATE TABLE IF NOT EXISTS admin_logins (
+  id  bigserial PRIMARY KEY,
+  at  timestamptz NOT NULL DEFAULT now(),
+  ip  text NOT NULL,
+  ok  boolean NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_logins_at ON admin_logins (at DESC);
 CREATE TABLE IF NOT EXISTS alert_state (
   key           text PRIMARY KEY,
   shop_id       text,

@@ -1,4 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { db } from "../db/db";
@@ -28,6 +30,7 @@ export function DayClosePage() {
 
   const totals = useMemo(() => dayTotals(sales, repayments, date, ledger), [sales, repayments, date, ledger]);
   if (seller.role !== "owner") return <p>Le pointage est réservé au gérant.</p>;
+  if (!can(seller, "reports")) return <p>{FORBIDDEN_TEXT}</p>;
 
   const previous = closings.filter((closing) => closing.date === date).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
   const dayLedger = ledger.filter((entry) => !entry.voided && entry.date === date);

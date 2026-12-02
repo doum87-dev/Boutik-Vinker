@@ -13,7 +13,7 @@ import { validateSale } from "../domain/validate";
 import { saveSale } from "../db/repository";
 import { BarcodeScanner } from "./BarcodeScanner";
 import { useCustomers, useProducts, useSales } from "./hooks";
-import { useManagerRights } from "./permissions";
+import { useCan, useManagerRights } from "./permissions";
 import { usePaging } from "./Pager";
 import { useSession } from "./session";
 
@@ -50,7 +50,9 @@ export function SalePage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ total: number; method: PaymentMethod; sale: SaleInput } | null>(null);
   const [receipt, setReceipt] = useState<SaleInput | null>(null);
-  const canDiscount = useManagerRights();
+  const managerRights = useManagerRights();
+  const discountRight = useCan("discount");
+  const canDiscount = managerRights && discountRight;
   const [discountText, setDiscountText] = useState("");
   const [discountReason, setDiscountReason] = useState("");
 

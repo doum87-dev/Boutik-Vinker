@@ -70,6 +70,8 @@ export interface Seller {
   pinLength?: number;
   role: "owner" | "seller";
   active: boolean;
+  /** Rights the administrator took away from this owner (see domain/permissions). Missing: everything is allowed. */
+  permissions?: Partial<Record<"discount" | "voidSale" | "products" | "stock" | "expenses" | "expenseAdd" | "expenseVoid" | "fundsAdd" | "fundsVoid" | "loansAdd" | "loanPay" | "loansVoid" | "reports" | "sellers" | "settings", boolean>>;
   updatedAt: string;
 }
 

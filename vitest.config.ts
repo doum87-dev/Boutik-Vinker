@@ -5,5 +5,7 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts", "server/**/*.test.ts"],
     setupFiles: ["fake-indexeddb/auto"],
+    // The Postgres tests share one disposable database and empty its tables: one file at a time.
+    fileParallelism: false,
   },
 });

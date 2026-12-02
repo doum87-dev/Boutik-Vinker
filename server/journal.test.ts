@@ -22,6 +22,21 @@ describe.skipIf(!url)("journal Postgres", () => {
     await pool.query("TRUNCATE operations");
   });
 
+  test("un appareil ne peut pas se redonner un droit retiré par l'administrateur", async () => {
+    const base = { id: "g1", name: "Awa", role: "owner", active: true, pin: "x" };
+    // L'administrateur retire « remises » (ce qu'il écrit n'est pas filtré).
+    await pushOperations(pool, [{ id: "s1", type: "seller.upsert", payload: { ...base, permissions: { discount: false } }, createdAt: "2026-10-25T08:00:00Z", deviceId: "admin" }]);
+    // Le gérant réécrit sa fiche depuis son appareil, en effaçant la restriction et en tentant d'en ajouter une inconnue.
+    await pushOperations(pool, [{ id: "s2", type: "seller.upsert", payload: { ...base, name: "Awa K.", permissions: { voidSale: false, bidon: false } }, createdAt: "2026-10-25T09:00:00Z", deviceId: "dev" }], undefined, undefined, undefined, true);
+    const stored = (await pullOperations(pool, 0)).operations.find((item) => item.id === "s2");
+    expect((stored?.payload as { permissions?: unknown }).permissions).toEqual({ discount: false });
+    expect((stored?.payload as { name: string }).name).toBe("Awa K.");
+    // Sans restriction en base, rien n'est inventé par l'appareil.
+    await pushOperations(pool, [{ id: "s3", type: "seller.upsert", payload: { id: "g2", name: "Moi", role: "owner", active: true, pin: "x", permissions: { stock: false } }, createdAt: "2026-10-25T10:00:00Z", deviceId: "dev" }], undefined, undefined, undefined, true);
+    const free = (await pullOperations(pool, 0)).operations.find((item) => item.id === "s3");
+    expect((free?.payload as { permissions?: unknown }).permissions).toBeUndefined();
+  });
+
   test("un identifiant déjà reçu n'est pas dupliqué", async () => {
     const first = await pushOperations(pool, [op("a", "2026-10-25T08:00:00Z"), op("b", "2026-10-25T08:01:00Z")]);
     const retry = await pushOperations(pool, [op("b", "2026-10-25T08:01:00Z"), op("c", "2026-10-25T08:02:00Z")]);

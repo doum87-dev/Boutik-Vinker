@@ -3,12 +3,13 @@ import { Link } from "react-router-dom";
 import { saveLedgerEntry, saveLedgerVoid } from "../db/repository";
 import { abidjanDateISO, formatDateFr, periodRange, type Period } from "../domain/dates";
 import { createId } from "../domain/id";
-import { EXPENSE_CATEGORIES, LEDGER_KINDS, ledgerDirection, ledgerKindLabel, ledgerStamp, loanBalances, summarizeExpenses, treasury } from "../domain/ledger";
+import { addPermission, EXPENSE_CATEGORIES, LEDGER_KINDS, ledgerDirection, ledgerKindLabel, ledgerStamp, loanBalances, summarizeExpenses, treasury, voidPermission } from "../domain/ledger";
 import { formatFcfa, parseIntegerFcfa } from "../domain/money";
 import { inPeriod } from "../domain/dates";
 import { PAYMENT_METHODS, type CashMethod, type LedgerEntry, type LedgerKind } from "../domain/types";
 import { useLedger } from "./hooks";
-import { useManagerRights } from "./permissions";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT, useManagerRights } from "./permissions";
 import { useSession } from "./session";
 
 const PERIODS: { id: Period; label: string }[] = [
@@ -34,7 +35,10 @@ export function ExpensesPage() {
   const inRange = all.filter((entry) => inPeriod(ledgerStamp(entry), range)).sort((a, b) => (a.date === b.date ? (a.createdAt < b.createdAt ? 1 : -1) : a.date < b.date ? 1 : -1));
   const putIn = inRange.filter((entry) => !entry.voided && (entry.kind === "capital" || entry.kind === "loan")).reduce((sum, entry) => sum + entry.amount, 0);
 
+  const addable = LEDGER_KINDS.filter((item) => item.id !== "loan_payment" && can(seller, addPermission(item.id)));
+  const mayRepay = can(seller, "loanPay");
   if (seller.role !== "owner" || !allowed) return <p>Les dépenses sont réservées au gérant, sur son appareil.</p>;
+  if (!can(seller, "expenses")) return <p>{FORBIDDEN_TEXT}</p>;
 
   return (
     <div>
@@ -56,9 +60,9 @@ export function ExpensesPage() {
 
       {adding ? (
         <LedgerForm kind={adding.kind} loanId={adding.loanId} loans={loans.filter((item) => item.remaining > 0)} onClose={() => setAdding(null)} />
-      ) : (
+      ) : addable.length > 0 && (
         <div className="chips chips-wrap" role="group" aria-label="Nouvelle ligne">
-          {LEDGER_KINDS.filter((item) => item.id !== "loan_payment").map((item) => <button key={item.id} type="button" className="ghost" onClick={() => setAdding({ kind: item.id })}>+ {item.label}</button>)}
+          {addable.map((item) => <button key={item.id} type="button" className="ghost" onClick={() => setAdding({ kind: item.id })}>+ {item.label}</button>)}
         </div>
       )}
 
@@ -83,9 +87,9 @@ export function ExpensesPage() {
                 <strong>{loan.party}</strong> · {formatDateFr(loan.date)}
                 <br /><small className="muted">{formatFcfa(loan.amount)} reçus · {formatFcfa(paid)} remboursés</small>
               </span>
-              {remaining > 0 ? (
+              {remaining > 0 && mayRepay ? (
                 <button type="button" className="text-btn" onClick={() => setAdding({ kind: "loan_payment", loanId: loan.id })}>Rembourser · reste {formatFcfa(remaining)}</button>
-              ) : <span className="badge">Soldé</span>}
+              ) : remaining > 0 ? <span className="muted">reste {formatFcfa(remaining)}</span> : <span className="badge">Soldé</span>}
             </div>
           ))}
         </section>
@@ -109,7 +113,7 @@ export function ExpensesPage() {
               {ledgerDirection(entry.kind) > 0 ? "+" : "−"}{formatFcfa(entry.amount)}
             </strong>
             <span className="ticket-actions">
-              {!entry.voided && <button type="button" className="text-btn" style={{ color: "var(--danger)" }} onClick={() => setCancelling(entry)}>Annuler</button>}
+              {!entry.voided && can(seller, voidPermission(entry.kind)) && <button type="button" className="text-btn" style={{ color: "var(--danger)" }} onClick={() => setCancelling(entry)}>Annuler</button>}
             </span>
           </article>
         ))}

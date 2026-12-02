@@ -1,4 +1,5 @@
 import { inPeriod } from "./dates";
+import type { PermissionId } from "./permissions";
 import { PAYMENT_METHODS, type LedgerEntry, type LedgerEntryInput, type LedgerKind, type LedgerVoidInput } from "./types";
 
 /** Charges of the shop. Stock bought for resale is not here: it is already recorded by the stock entries. */
@@ -112,4 +113,14 @@ export function treasury(entries: LedgerEntry[]): Treasury {
   }
   result.owed = result.loans - result.loanPayments;
   return result;
+}
+
+/** The right needed to add a line of this kind. */
+export function addPermission(kind: LedgerKind): PermissionId {
+  return kind === "expense" ? "expenseAdd" : kind === "capital" ? "fundsAdd" : kind === "loan" ? "loansAdd" : "loanPay";
+}
+
+/** The right needed to cancel a line of this kind (a loan and its instalments go together). */
+export function voidPermission(kind: LedgerKind): PermissionId {
+  return kind === "expense" ? "expenseVoid" : kind === "capital" ? "fundsVoid" : "loansVoid";
 }

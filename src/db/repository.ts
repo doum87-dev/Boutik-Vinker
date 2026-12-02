@@ -1,7 +1,8 @@
 import type { Table } from "dexie";
 import { applyOperation, compareOps, customerBalance, customerBalances, emptyState, INCREMENTAL_TYPES, reduceAll } from "../domain/reduce";
 import { createId } from "../domain/id";
-import { loanBalances, validateLedgerEntry, validateLedgerVoid } from "../domain/ledger";
+import { can, type PermissionId } from "../domain/permissions";
+import { addPermission, loanBalances, validateLedgerEntry, validateLedgerVoid, voidPermission } from "../domain/ledger";
 import { aggregateBase, assertEnoughStock, StockError } from "../domain/stock";
 import { toBaseQuantity } from "../domain/units";
 import type {
@@ -270,7 +271,7 @@ async function assertSaleInTransaction(input: SaleInput): Promise<void> {
   const settings = await db.settings.get("main");
   const message = validateSale(input, Boolean(settings?.creditEnabled));
   if (message) throw new Error(message);
-  if (input.discount !== undefined) await assertOwnerActing(input.discountById ?? "", "accorder une remise");
+  if (input.discount !== undefined) await assertOwnerActing(input.discountById ?? "", "accorder une remise", "discount");
   const wanted = [...new Set(input.lines.map((line) => line.productId))];
   const byId = new Map((await db.products.bulkGet(wanted)).filter(Boolean).map((product) => [product!.id, product!]));
   const lines = input.lines.map((line) => ({
@@ -289,16 +290,17 @@ async function assertSaleInTransaction(input: SaleInput): Promise<void> {
  * Cancelling a sale and granting a discount are the owner's alone. The person must be an active owner in this
  * shop, and the device must not be a till (the server refuses those operations from a till too).
  */
-async function assertOwnerActing(sellerId: string, action: string): Promise<void> {
+async function assertOwnerActing(sellerId: string, action: string, permission?: PermissionId): Promise<void> {
   const who = sellerId ? await db.sellers.get(sellerId) : undefined;
   if (!who || who.role !== "owner" || !who.active) throw new Error(`Seul le gérant peut ${action}.`);
+  if (permission && !can(who, permission)) throw new Error(`Votre compte n'a pas le droit de ${action} : l'administrateur l'a désactivé.`);
   if (getDeviceRole() === "till") throw new Error(`Cette caisse ne peut pas ${action} : utilisez l'appareil du gérant.`);
 }
 
 async function assertVoidInTransaction(input: SaleVoidInput): Promise<void> {
   const message = validateSaleVoid(input);
   if (message) throw new Error(message);
-  await assertOwnerActing(input.sellerId, "annuler une vente");
+  await assertOwnerActing(input.sellerId, "annuler une vente", "voidSale");
   const sale = await db.sales.get(input.saleId);
   if (!sale) throw new Error("Vente introuvable.");
   if (sale.voided) throw new Error("Cette vente est déjà annulée.");
@@ -311,7 +313,8 @@ async function assertVoidInTransaction(input: SaleVoidInput): Promise<void> {
 async function assertLedgerInTransaction(input: LedgerEntryInput): Promise<void> {
   const message = validateLedgerEntry(input);
   if (message) throw new Error(message);
-  await assertOwnerActing(input.sellerId, "enregistrer une dépense, un apport ou un prêt");
+  await assertOwnerActing(input.sellerId, "voir les dépenses", "expenses");
+  await assertOwnerActing(input.sellerId, "ajouter ce type de ligne (dépense, fonds, prêt ou remboursement)", addPermission(input.kind));
   if (input.kind === "loan_payment") {
     const loan = (await currentState()).ledger[input.loanId ?? ""];
     if (!loan || loan.kind !== "loan" || loan.voided) throw new Error("Prêt introuvable.");
@@ -323,10 +326,11 @@ async function assertLedgerInTransaction(input: LedgerEntryInput): Promise<void>
 async function assertLedgerVoidInTransaction(input: LedgerVoidInput): Promise<void> {
   const message = validateLedgerVoid(input);
   if (message) throw new Error(message);
-  await assertOwnerActing(input.sellerId, "annuler une ligne de dépenses");
+  await assertOwnerActing(input.sellerId, "voir les dépenses", "expenses");
   const state = await currentState();
   const entry = state.ledger[input.entryId];
   if (!entry) throw new Error("Ligne introuvable.");
+  await assertOwnerActing(input.sellerId, "annuler ce type de ligne (dépense, fonds, prêt ou remboursement)", voidPermission(entry.kind));
   if (entry.voided) throw new Error("Cette ligne est déjà annulée.");
   if (entry.kind === "loan" && loanBalances(Object.values(state.ledger)).find((item) => item.loan.id === entry.id)?.paid) {
     throw new Error("Ce prêt a déjà été remboursé en partie : annulez d'abord ses remboursements.");

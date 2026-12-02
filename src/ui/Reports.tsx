@@ -1,4 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { db } from "../db/db";
@@ -26,6 +28,7 @@ export function ReportsPage() {
   const { seller, settings } = useSession();
   const [params, setParams] = useSearchParams();
   if (seller.role !== "owner") return <p>Les rapports sont réservés au gérant.</p>;
+  if (!can(seller, "reports")) return <p>{FORBIDDEN_TEXT}</p>;
   const tab = TABS.find((item) => item.param === params.get("rapport"))?.id ?? "expiry";
   const current = TABS.find((item) => item.id === tab)!;
 

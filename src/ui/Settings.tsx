@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import type { Settings } from "../domain/types";
 import { db } from "../db/db";
 import { saveSeller, saveSettings } from "../db/repository";
@@ -70,6 +72,7 @@ export function SettingsPage() {
   }, []);
 
   if (seller.role !== "owner" || !settings) return <p>Les réglages sont réservés au gérant.</p>;
+  if (!can(seller, "settings")) return <p>{FORBIDDEN_TEXT}</p>;
 
   async function persist(next: Settings) {
     await saveSettings(next);

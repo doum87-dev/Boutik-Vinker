@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import { Link, useNavigate } from "react-router-dom";
 import { abidjanDateISO } from "../domain/dates";
 import { buildImportOperations, planImport, templateCsv, type ImportPlan } from "../domain/importProducts";
@@ -34,6 +36,7 @@ export function ImportProductsPage() {
   const plan: ImportPlan | null = useMemo(() => (table && products ? planImport(table, products) : null), [table, products]);
 
   if (seller.role !== "owner") return <p>Réservé au gérant.</p>;
+  if (!can(seller, "products")) return <p>{FORBIDDEN_TEXT}</p>;
 
   async function pick(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];

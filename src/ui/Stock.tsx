@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { can } from "../domain/permissions";
+import { FORBIDDEN_TEXT } from "./permissions";
 import { Link, useSearchParams } from "react-router-dom";
 import { receiveStock } from "../domain/costing";
 import { abidjanDateISO, formatDateFr } from "../domain/dates";
@@ -41,6 +43,7 @@ export function StockPage() {
   const sorted = useMemo(() => entries.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)), [entries]);
   const { shown: recent, pager: entriesPager } = usePaging(sorted, [10, 25, 50, 100], 25, "Entrées par page");
   if (seller.role !== "owner") return <p>La gestion du stock est réservée au gérant.</p>;
+  if (!can(seller, "stock")) return <p>{FORBIDDEN_TEXT}</p>;
 
   const tab = TABS.find((item) => item.param === params.get("onglet"))?.id ?? "overview";
   const suppliers = supplierNames(supplierRows, entries.map((entry) => entry.supplierName)).filter((name) => name !== INITIAL_SUPPLIER);
